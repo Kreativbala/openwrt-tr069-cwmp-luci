@@ -1,0 +1,72 @@
+#!/bin/sh
+# Populate /etc/board-db/config/device dynamically from hardware MTD/MAC
+# before icwmp's 85-cwmp-set-userid runs.
+
+mkdir -p /etc/board-db/config
+
+if [ -s /etc/board-db/config/device ]; then
+	exit 0
+fi
+
+SERIAL=""
+if [ -e /dev/mtd2 ] && command -v strings >/dev/null 2>&1; then
+	SERIAL=$(strings /dev/mtd2 2>/dev/null | sed -n 's/^SN=//p' | head -n1 | tr -cd 'A-Za-z0-9/_-')
+fi
+
+BASE_MAC=""
+for netdev in /sys/class/net/br-lan /sys/class/net/eth0 /sys/class/net/lan1; do
+	if [ -f "$netdev/address" ]; then
+		CAND=$(cat "$netdev/address" 2>/dev/null | tr 'a-f' 'A-F')
+		case "$CAND" in
+			00:00:00:00:00:00|"") ;;
+			*) BASE_MAC="$CAND"; break ;;
+		esac
+	fi
+done
+
+[ -n "$SERIAL" ] || SERIAL=$(echo "${BASE_MAC:-000000000000}" | tr -d ':')
+[ -n "$BASE_MAC" ] || BASE_MAC="00:00:00:00:00:00"
+
+OUI=$(echo "$BASE_MAC" | tr -d ':' | cut -c1-6)
+[ -n "$OUI" ] || OUI="000000"
+
+MANUFACTURER="OpenWrt"
+MODEL_NAME="OpenWrt"
+PRODUCT_CLASS="Generic"
+HW_VER="1.0"
+
+if [ -f /tmp/sysinfo/model ]; then
+	SYS_MODEL=$(cat /tmp/sysinfo/model 2>/dev/null)
+	case "$SYS_MODEL" in
+		*AX3000T*|*RD03*)
+			MANUFACTURER="Xiaomi"
+			MODEL_NAME="AX3000T"
+			PRODUCT_CLASS="RD03"
+			HW_VER="RD03"
+			;;
+		*)
+			MODEL_NAME="${SYS_MODEL:-OpenWrt}"
+			PRODUCT_CLASS="${SYS_MODEL:-Generic}"
+			;;
+	esac
+fi
+
+DISTRIB_RELEASE="25.12"
+[ -f /etc/openwrt_release ] && . /etc/openwrt_release
+SW_VER="OpenWrt-${DISTRIB_RELEASE}"
+
+cat << EOF > /etc/board-db/config/device
+config deviceinfo 'deviceinfo'
+	option Manufacturer '$MANUFACTURER'
+	option ManufacturerOUI '$OUI'
+	option ModelName '$MODEL_NAME'
+	option ModelNumber '$PRODUCT_CLASS'
+	option Description 'OpenWrt $DISTRIB_RELEASE'
+	option ProductClass '$PRODUCT_CLASS'
+	option SerialNumber '$SERIAL'
+	option HardwareVersion '$HW_VER'
+	option SoftwareVersion '$SW_VER'
+	option BaseMACAddress '$BASE_MAC'
+EOF
+
+exit 0

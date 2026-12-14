@@ -1,0 +1,20 @@
+--- a/libbbfdm-api/legacy/dmbbf.c	2026-10-28 18:16:20.000000000 +0600
++++ b/libbbfdm-api/legacy/dmbbf.c	2026-11-04 13:06:39.032267143 +0600
+@@ -1163,7 +1163,7 @@
+ 
+ 	(leaf->getvalue)(full_param, dmctx, data, instance, &value);
+ 
+-	if ((leaf->dm_flags & DM_FLAG_SECURE) && (dmctx->dm_type == BBFDM_CWMP)) {
++	if (0) {
+ 		value = dmstrdup("");
+ 	} else if (value && *value) {
+ 		value = check_value_by_type(full_param, value, leaf->type);
+@@ -1212,7 +1212,7 @@
+ 
+ 	(leaf->getvalue)(full_param, dmctx, data, instance, &value);
+ 
+-	if ((leaf->dm_flags & DM_FLAG_SECURE) && (dmctx->dm_type == BBFDM_CWMP)) {
++	if (0) {
+ 		value = dmstrdup("");
+ 	} else if (value && *value) {
+ 		value = check_value_by_type(full_param, value, leaf->type);

@@ -1,0 +1,126 @@
+#!/bin/sh
+# Finalize TR-069 / STUN / WoL / fw4 setup cleanly on first boot.
+# Runs after package uci-defaults (05-* .. 999-*).
+
+[ -x /etc/uci-defaults/05-tr069-board-db ] && /bin/sh /etc/uci-defaults/05-tr069-board-db
+
+# 1. Remove incompatible fw3 includes added by upstream iopsys packages
+uci -q delete firewall.hosts
+uci -q delete firewall.cwmp
+uci -q commit firewall
+
+# 2. Neuter hostmngr fw3 ACL script on fw4/nftables systems
+if [ -d /usr/share/hostmngr ]; then
+	printf '#!/bin/sh\nexit 0\n' > /usr/share/hostmngr/hosts_acl.sh
+	chmod +x /usr/share/hostmngr/hosts_acl.sh
+fi
+
+# 3. Sync device identity into cwmp.cpe
+if [ -s /etc/board-db/config/device ]; then
+	MANUF=$(uci -c /etc/board-db/config -q get device.deviceinfo.Manufacturer)
+	OUI=$(uci -c /etc/board-db/config -q get device.deviceinfo.ManufacturerOUI)
+	MODEL=$(uci -c /etc/board-db/config -q get device.deviceinfo.ModelName)
+	PCLASS=$(uci -c /etc/board-db/config -q get device.deviceinfo.ProductClass)
+	SERIAL=$(uci -c /etc/board-db/config -q get device.deviceinfo.SerialNumber)
+	SWVER=$(uci -c /etc/board-db/config -q get device.deviceinfo.SoftwareVersion)
+
+	[ -n "$MANUF" ] && uci -q set cwmp.cpe.manufacturer="$MANUF"
+	[ -n "$OUI" ] && uci -q set cwmp.cpe.manufacturer_oui="$OUI"
+	[ -n "$MODEL" ] && uci -q set cwmp.cpe.model_name="$MODEL"
+	[ -n "$PCLASS" ] && uci -q set cwmp.cpe.product_class="$PCLASS"
+	[ -n "$SERIAL" ] && uci -q set cwmp.cpe.serial_number="$SERIAL"
+	[ -n "$SWVER" ] && uci -q set cwmp.cpe.software_version="$SWVER"
+fi
+
+# 4. Leave TR-069 & STUN empty/disabled until user configures their own ACS
+ACS_URL=$(uci -q get cwmp.acs.url)
+if [ -z "$ACS_URL" ]; then
+	uci -q set cwmp.cpe.enable='0'
+	uci -q set cwmp.cpe.port='7547'
+	uci -q set cwmp.cpe.default_wan_interface='wan'
+	uci -q set cwmp.cpe.default_lan_interface='lan'
+	uci -q set cwmp.cpe.log_to_console='disable'
+	uci -q set cwmp.cpe.log_to_file='enable'
+	uci -q set cwmp.cpe.log_severity='INFO'
+	uci -q set cwmp.cpe.log_file_name='/var/log/icwmpd.log'
+	uci -q set cwmp.cpe.log_max_size='102400'
+	uci -q set cwmp.cpe.userid=''
+	uci -q set cwmp.cpe.passwd=''
+	uci -q set cwmp.cpe.provisioning_code=''
+
+	uci -q set cwmp.acs.url=''
+	uci -q set cwmp.acs.userid=''
+	uci -q set cwmp.acs.passwd=''
+	uci -q set cwmp.acs.dhcp_discovery='disable'
+	uci -q set cwmp.acs.periodic_inform_enable='1'
+	uci -q set cwmp.acs.periodic_inform_interval='300'
+
+	uci -q set stunc.stunc.enabled='0'
+	uci -q set stunc.stunc.server_address=''
+	uci -q set stunc.stunc.server_port='3478'
+	uci -q set stunc.stunc.username=''
+	uci -q set stunc.stunc.password=''
+	uci -q set stunc.stunc.min_keepalive='30'
+	uci -q set stunc.stunc.max_keepalive='120'
+	uci -q set stunc.stunc.log_level='3'
+fi
+uci -q commit cwmp
+uci -q commit stunc
+
+# 5. Keep optional services (adblock-fast, SQM) disabled by default until user enables them
+if uci -q get adblock-fast.config >/dev/null 2>&1; then
+	uci -q set adblock-fast.config.enabled='0'
+	uci -q commit adblock-fast
+fi
+if uci -q get sqm.eth1 >/dev/null 2>&1; then
+	uci -q set sqm.eth1.enabled='0'
+	uci -q commit sqm
+fi
+if uci -q get luci_statistics.collectd_thermal >/dev/null 2>&1; then
+	uci -q set luci_statistics.collectd_thermal.enable='1'
+	uci -q commit luci_statistics
+fi
+
+# 6. Inject Wake-on-LAN hooks into bbf_configmngr reload/notify scripts
+if [ -f /etc/bbfdm/bbf_default_reload.sh ] && ! grep -q 'tr069-wol.sh' /etc/bbfdm/bbf_default_reload.sh; then
+	sed -i 's|^for uci in \${input}; do|[ -x /usr/bin/tr069-wol.sh ] \&\& /usr/bin/tr069-wol.sh \&\nfor uci in ${input}; do|' /etc/bbfdm/bbf_default_reload.sh
+fi
+if [ -f /usr/share/bbfdm/scripts/bbf_config_notify.sh ] && ! grep -q 'tr069-wol.sh' /usr/share/bbfdm/scripts/bbf_config_notify.sh; then
+	sed -i 's|^ubus send bbf\.config\.notify|\[ "$config" = "cwmp" \] \&\& \[ -x /usr/bin/tr069-wol.sh \] \&\& /usr/bin/tr069-wol.sh \&\nubus send bbf.config.notify|' /usr/share/bbfdm/scripts/bbf_config_notify.sh
+fi
+
+# 7. Register ucitrack entries if /etc/config/ucitrack exists
+if [ -f /etc/config/ucitrack ]; then
+	uci -q get ucitrack.@cwmp[0] >/dev/null 2>&1 || {
+		uci -q add ucitrack cwmp >/dev/null
+		uci -q set ucitrack.@cwmp[-1].init='icwmpd'
+	}
+	uci -q get ucitrack.@stunc[0] >/dev/null 2>&1 || {
+		uci -q add ucitrack stunc >/dev/null
+		uci -q set ucitrack.@stunc[-1].init='stunc'
+	}
+	uci -q commit ucitrack
+fi
+
+# 8. Enable wol_watcher service and configure default etherwake interface/broadcast
+[ -x /etc/init.d/wol_watcher ] && /etc/init.d/wol_watcher enable 2>/dev/null || true
+if uci -q get etherwake.setup >/dev/null 2>&1; then
+	uci -q set etherwake.setup.interface='br-lan'
+	uci -q set etherwake.setup.broadcast='1'
+	uci -q commit etherwake
+fi
+
+# 9. Restore full-featured GNU/ip-full/coreutils alternatives if shadowed by busybox
+restore_alt() {
+	link_path="$1"
+	target_bin="$2"
+	[ -x "$target_bin" ] && ln -sf "$target_bin" "$link_path"
+}
+restore_alt /sbin/ip /usr/libexec/ip-full
+restore_alt /bin/grep /usr/libexec/grep-gnu
+restore_alt /bin/sed /usr/libexec/sed-gnu
+restore_alt /usr/bin/awk /usr/bin/gawk
+restore_alt /usr/bin/flock /usr/bin/util-linux-flock
+restore_alt /usr/bin/sort /usr/libexec/sort-coreutils
+
+exit 0

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Maintain a static broadcast ARP proxy entry (<LAN>.254 -> ff:ff:ff:ff:ff:ff)
+# so directed UDP magic packets sent over VPN/WAN to <LAN>.254:9 wake LAN hosts.
+
+[ "$INTERFACE" = "lan" ] || exit 0
+case "$ACTION" in
+	ifup|ifupdate|"") ;;
+	*) exit 0 ;;
+esac
+
+DEV="${DEVICE:-br-lan}"
+LAN_IP=$(ubus -S call network.interface.lan status 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)
+[ -n "$LAN_IP" ] || LAN_IP=$(uci -q get network.lan.ipaddr 2>/dev/null)
+LAN_IP="${LAN_IP%%/*}"
+
+case "$LAN_IP" in
+	*.*.*.*)
+		PROXY_IP="${LAN_IP%.*}.254"
+		if [ "$PROXY_IP" != "$LAN_IP" ]; then
+			ip neigh replace "$PROXY_IP" lladdr ff:ff:ff:ff:ff:ff nud permanent dev "$DEV" 2>/dev/null || true
+		fi
+		;;
+esac

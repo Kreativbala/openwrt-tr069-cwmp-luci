@@ -1,0 +1,92 @@
+--- a/src/nat.c	2026-11-18 12:55:02.501105037 +0600
++++ b/src/nat.c	2026-11-18 14:15:45.010339631 +0600
+@@ -231,6 +231,7 @@
+ 	dmuci_add_section("firewall", "redirect", &s);
+ 	dmuci_rename_section_by_section(s, s_name);
+ 	dmuci_set_value_by_section(s, "target", "DNAT");
++	dmuci_set_value_by_section(s, "src", "wan");
+ 	dmuci_set_value_by_section(s, "enabled", "0");
+ 	dmuci_set_value_by_section(s, "proto", "tcp");
+ 
+@@ -238,6 +239,7 @@
+ 	dmuci_set_value_by_section(dmmap_firewall, "section_name", s_name);
+ 	dmuci_set_value_by_section(dmmap_firewall, "port_mapping_instance", *instance);
+ 	dmuci_set_value_by_section(dmmap_firewall, "enabled", "0");
++	dmuci_set_value_by_section(dmmap_firewall, "all_interfaces", "0");
+ 	return 0;
+ }
+ 
+@@ -357,7 +359,7 @@
+ /*#Device.NAT.PortMapping.{i}.Enable!UCI:firewall/redirect,@i-1/enabled*/
+ static int get_nat_port_mapping_enable(char *refparam, struct dmctx *ctx, void *data, char *instance, char **value)
+ {
+-	*value = dmuci_get_value_by_section_fallback_def(((struct dm_data *)data)->dmmap_section, "enabled", "1");
++	*value = dmuci_get_value_by_section_fallback_def(((struct dm_data *)data)->config_section, "enabled", "1");
+ 	return 0;
+ }
+ 
+@@ -401,10 +403,11 @@
+ {
+ 	struct uci_section *s = NULL;
+ 	struct uci_list *v = NULL;
+-	char *zone_name = NULL, *name = NULL, *src_dip = NULL, buf[256] = {0};
++	char *zone_name = NULL, *name = NULL, *src_dip = NULL, *all_if = NULL, buf[256] = {0};
+ 
++	dmuci_get_value_by_section_string(((struct dm_data *)data)->dmmap_section, "all_interfaces", &all_if);
+ 	dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "src_dip", &src_dip);
+-	if (src_dip && DM_LSTRCMP(src_dip, "*") == 0)
++	if ((all_if && *all_if == '1') || (src_dip && DM_LSTRCMP(src_dip, "*") == 0))
+ 		return 0;
+ 
+ 	dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "src", &zone_name);
+@@ -421,6 +424,8 @@
+ 
+ 		uci_foreach_element(v, e) {
+ 			bbfdm_get_references(ctx, MATCH_FIRST, "Device.IP.Interface.", "Name", e->name, buf, sizeof(buf));
++			if (buf[0] != '\0')
++				break;
+ 		}
+ 	}
+ 
+@@ -482,10 +487,11 @@
+ 
+ static int get_nat_port_mapping_all_interface(char *refparam, struct dmctx *ctx, void *data, char *instance, char **value)
+ {
+-	char *src_dip = NULL;
++	char *src_dip = NULL, *all_if = NULL;
+ 
++	dmuci_get_value_by_section_string(((struct dm_data *)data)->dmmap_section, "all_interfaces", &all_if);
+ 	dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "src_dip", &src_dip);
+-	*value = (src_dip && *src_dip == '*') ? "1" : "0";
++	*value = ((all_if && *all_if == '1') || (src_dip && *src_dip == '*')) ? "1" : "0";
+ 	return 0;
+ }
+ 
+@@ -501,8 +507,9 @@
+ 			break;
+ 		case VALUESET:
+ 			string_to_bool(value, &b);
+-			dmuci_set_value_by_section(((struct dm_data *)data)->config_section, "src_dip", b ? "*" : "");
++			dmuci_set_value_by_section(((struct dm_data *)data)->dmmap_section, "all_interfaces", b ? "1" : "0");
+ 			if (b) {
++				dmuci_set_value_by_section(((struct dm_data *)data)->config_section, "src_dip", "");
+ 				dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "src", &src);
+ 				if (src == NULL || *src == '\0')
+ 					dmuci_set_value_by_section(((struct dm_data *)data)->config_section, "src", "wan");
+--- a/src/firewall.c	2026-11-18 12:55:02.513105425 +0600
++++ b/src/firewall.c	2026-11-18 14:15:45.010339631 +0600
+@@ -81,13 +81,7 @@
+ 
+ static void create_portmapping_section(bool b)
+ {
+-	struct uci_section *s = NULL;
+-
+-	dmuci_add_section("firewall", "include", &s);
+-	dmuci_rename_section_by_section(s, "portmapping");
+-	dmuci_set_value_by_section(s, "enabled", b ? "0" : "1");
+-	dmuci_set_value_by_section(s, "path", "/etc/firewall.portmapping");
+-	dmuci_set_value_by_section(s, "reload", "1");
++	(void)b;
+ }
+ 
+ static void add_firewall_config_dup_list(struct list_head *dup_list, struct uci_section *config_section, struct uci_section *dmmap_section, bool is_dynamic_rule)

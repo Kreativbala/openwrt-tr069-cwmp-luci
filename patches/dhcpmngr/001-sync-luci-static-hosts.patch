@@ -1,0 +1,314 @@
+--- a/src/dhcpmngr.c	2026-09-30 16:13:24.000000000 +0600
++++ b/src/dhcpmngr.c	2026-11-18 15:38:40.139857781 +0600
+@@ -696,7 +696,6 @@
+ 
+ 	// Device.DHCPv4.Server.Pool.{i}.StaticAddress.{i}.
+ 	uci_foreach_sections("dhcp", "host", host_s) {
+-		char *parent_s = NULL;
+ 		char *instance = NULL;
+ 		char *host_name = NULL;
+ 
+@@ -704,8 +703,7 @@
+ 		if (DM_LSTRCMP(host_name, "reserved") == 0)
+ 			continue;
+ 
+-		dmuci_get_value_by_section_string(host_s, "dhcp_pool", &parent_s);
+-		if (DM_STRCMP(parent_s, section_name(s)) != 0)
++		if (!dhcp_host_belongs_to_pool(s, host_s))
+ 			continue;
+ 
+ 		char sec_name[128] = {0};
+@@ -715,6 +713,10 @@
+ 		if (dmmap_s == NULL) {
+ 			create_dmmap_obj(dmctx, 1, "DHCPv4", "StaticAddress", host_s, &instance);
+ 		} else {
++			char *curr_pool = NULL;
++			dmuci_get_value_by_section_string(dmmap_s, "Pool", &curr_pool);
++			if (DM_STRCMP(curr_pool, dmctx->inst_buf[0]) != 0)
++				dmuci_set_value_by_section_bbfdm(dmmap_s, "Pool", dmctx->inst_buf[0]);
+ 			dmuci_get_value_by_section_string(dmmap_s, "__instance__", &instance);
+ 			dmctx->obj_buf[1] = "StaticAddress";
+ 			dmctx->inst_buf[1] = instance;
+@@ -958,6 +960,14 @@
+ 			dmuci_delete_by_section(s, NULL, NULL);
+ 			continue;
+ 		}
++
++		char *pool_sec_name = NULL;
++		dmuci_get_value_by_section_string(pool_s, "__section_name__", &pool_sec_name);
++		struct uci_section *pool_orig_sec = get_config_section_from_dmmap_section_name(pool_sec_name);
++		if (pool_orig_sec == NULL || !dhcp_host_belongs_to_pool(pool_orig_sec, orig_sec)) {
++			dmuci_delete_by_section(s, NULL, NULL);
++			continue;
++		}
+ 	}
+ 
+ 	remove_unsynced_dhcp_options("DHCPv4");
+--- a/src/dhcpv4.c	2026-09-30 16:13:24.000000000 +0600
++++ b/src/dhcpv4.c	2026-11-18 15:38:40.135857650 +0600
+@@ -11,6 +11,8 @@
+  *
+  */
+ 
++#include <arpa/inet.h>
++#include <strings.h>
+ #include "dhcpv4.h"
+ #include "dhcpmngr.h"
+ 
+@@ -352,22 +354,127 @@
+ 	}
+ }
+ 
+-static bool check_dhcp_host_option_exists(const char *dhcp_pool_name, const char *option, const char *value)
++/*
++ * Match UCI dhcp host entries to a pool either by explicit dhcp_pool option
++ * (set by TR-069 AddObject) or, for standard OpenWrt/LuCI entries without
++ * dhcp_pool, by matching the host IPv4 address against the pool subnet.
++ */
++bool dhcp_host_belongs_to_pool(struct uci_section *pool_s, struct uci_section *host_s)
++{
++	char *parent_s = NULL, *ignore = NULL, *host_ip = NULL, *host_mac = NULL, *intf = NULL;
++	struct in_addr host_addr;
++	uint32_t iface_addr = 0;
++	unsigned iface_cidr = 0;
++
++	if (!pool_s || !host_s)
++		return false;
++
++	dmuci_get_value_by_section_string(host_s, "dhcp_pool", &parent_s);
++	if (DM_STRLEN(parent_s) > 0)
++		return DM_STRCMP(parent_s, section_name(pool_s)) == 0;
++
++	dmuci_get_value_by_section_string(pool_s, "ignore", &ignore);
++	if (DM_LSTRCMP(ignore, "1") == 0)
++		return false;
++
++	dmuci_get_value_by_section_string(host_s, "ip", &host_ip);
++	if (DM_STRLEN(host_ip) > 0) {
++		if (inet_pton(AF_INET, host_ip, &host_addr) != 1)
++			return false;
++
++		dmuci_get_value_by_section_string(pool_s, "interface", &intf);
++		if (interface_get_ipv4(intf, &iface_addr, &iface_cidr) == 0 && iface_cidr > 0 && iface_cidr <= 32) {
++			uint32_t mask = (iface_cidr == 32) ? 0xFFFFFFFFU : ~((1U << (32 - iface_cidr)) - 1U);
++			return (ntohl(host_addr.s_addr) & mask) == (ntohl(iface_addr) & mask);
++		}
++
++		return DM_LSTRCMP(section_name(pool_s), "lan") == 0;
++	}
++
++	dmuci_get_value_by_section_string(host_s, "mac", &host_mac);
++	if (DM_STRLEN(host_mac) == 0)
++		return false;
++
++	return DM_LSTRCMP(section_name(pool_s), "lan") == 0;
++}
++
++static bool match_host_option_value(const char *option, const char *opt_value, const char *target)
++{
++	char buf[256];
++	char *tok = NULL, *sp = NULL;
++
++	if (DM_STRLEN(opt_value) == 0 || DM_STRLEN(target) == 0)
++		return false;
++
++	if (DM_LSTRCMP(option, "mac") != 0)
++		return DM_STRCMP(opt_value, target) == 0;
++
++	/* OpenWrt LuCI writes MAC bindings as list mac; handle scalar or space-joined list */
++	snprintf(buf, sizeof(buf), "%s", opt_value);
++	for (tok = strtok_r(buf, " \t", &sp); tok != NULL; tok = strtok_r(NULL, " \t", &sp)) {
++		if (strcasecmp(tok, target) == 0)
++			return true;
++	}
++
++	return false;
++}
++
++static bool check_dhcp_host_option_exists(struct uci_section *pool_s, struct uci_section *exclude_s,
++					  const char *option, const char *value)
+ {
+ 	struct uci_section *s = NULL;
+-	char *opt_value;
++	char *opt_value = NULL;
+ 
+-	uci_foreach_option_eq("dhcp", "host", "dhcp_pool", dhcp_pool_name, s) {
++	if (DM_STRLEN(value) == 0)
++		return false;
+ 
+-		dmuci_get_value_by_section_string(s, option, &opt_value);
++	uci_foreach_sections("dhcp", "host", s) {
++		if (s == exclude_s)
++			continue;
++
++		if (pool_s && !dhcp_host_belongs_to_pool(pool_s, s))
++			continue;
+ 
+-		if (DM_STRCMP(opt_value, value) == 0)
++		dmuci_get_value_by_section_string(s, option, &opt_value);
++		if (match_host_option_value(option, opt_value, value))
+ 			return true;
+ 	}
+ 
+ 	return false;
+ }
+ 
++static struct uci_section *get_static_host_pool_section(struct dm_data *host_data)
++{
++	char *dhcp_pool = NULL, *pool_inst = NULL, *pool_sec_name = NULL;
++	struct uci_section *s = NULL;
++
++	if (!host_data)
++		return NULL;
++
++	if (host_data->config_section) {
++		dmuci_get_value_by_section_string(host_data->config_section, "dhcp_pool", &dhcp_pool);
++		if (DM_STRLEN(dhcp_pool) > 0) {
++			uci_foreach_sections("dhcp", "dhcp", s) {
++				if (DM_STRCMP(section_name(s), dhcp_pool) == 0)
++					return s;
++			}
++		}
++	}
++
++	if (host_data->dmmap_section) {
++		dmuci_get_value_by_section_string(host_data->dmmap_section, "Pool", &pool_inst);
++		if (DM_STRLEN(pool_inst) > 0) {
++			struct uci_section *pool_dm = get_dup_section_in_dmmap_opt("DHCPv4", "Pool", "__instance__", pool_inst);
++			if (pool_dm) {
++				dmuci_get_value_by_section_string(pool_dm, "__section_name__", &pool_sec_name);
++				return get_config_section_from_dmmap_section_name(pool_sec_name);
++			}
++		}
++	}
++
++	return NULL;
++}
++
+ static int fill_dhcp_iface_args(struct dm_data *curr_data, struct dhcp_args *dhcp_args)
+ {
+ 	memset(&dhcp_args->iface_args, 0, sizeof(struct dhcp_iface_args));
+@@ -1730,7 +1837,7 @@
+ 			for (pch = strtok_r(local_value, ",", &spch); pch != NULL; pch = strtok_r(NULL, ",", &spch)) {
+ 
+ 				// Check if host exists
+-				bool host_exist = check_dhcp_host_option_exists(dhcp_pool, "ip", pch);
++				bool host_exist = check_dhcp_host_option_exists(((struct dm_data *)data)->config_section, NULL, "ip", pch);
+ 
+ 				// host exists -> skip it
+ 				if (host_exist)
+@@ -1982,31 +2089,33 @@
+ 
+ static int set_DHCPv4ServerPoolStaticAddress_Chaddr(char *refparam, struct dmctx *ctx, void *data, char *instance, char *value, int action)
+ {
+-	char *dhcp_pool = NULL, *orig = NULL;
++	struct dm_data *host_data = (struct dm_data *)data;
++	char *orig = NULL;
+ 	char mac[19] = {0};
+ 
+-	_str_tolower(value, mac);
+ 	switch (action) {
+ 		case VALUECHECK:
+ 			// Validate value string -> MAC Address
+ 			if (bbfdm_validate_string(ctx, value, -1, 17, NULL, MACAddress))
+ 				return FAULT_9007;
+ 
++			_str_tolower(value, mac);
++
+ 			// Check if same mac as applied
+-			dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "mac", &orig);
+-			if (DM_STRCMP(orig, mac) == 0)
++			dmuci_get_value_by_section_string(host_data->config_section, "mac", &orig);
++			if (match_host_option_value("mac", orig, mac))
+ 				return 0;
+ 
+ 			// Check if mac exists
+-			dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "dhcp_pool", &dhcp_pool);
+-			if (check_dhcp_host_option_exists(dhcp_pool, "mac", mac)) {
++			if (check_dhcp_host_option_exists(get_static_host_pool_section(host_data), host_data->config_section, "mac", mac)) {
+ 				bbfdm_set_fault_message(ctx, "MAC address conflicts with existing entries");
+ 				return FAULT_9007;
+ 			}
+ 
+ 			return 0;
+ 		case VALUESET:
+-			dmuci_set_value_by_section(((struct dm_data *)data)->config_section, "mac", mac);
++			_str_tolower(value, mac);
++			dmuci_set_value_by_section(host_data->config_section, "mac", mac);
+ 			return 0;
+ 	}
+ 	return 0;
+@@ -2021,7 +2130,8 @@
+ 
+ static int set_DHCPv4ServerPoolStaticAddress_Yiaddr(char *refparam, struct dmctx *ctx, void *data, char *instance, char *value, int action)
+ {
+-	char *dhcp_pool = NULL;
++	struct dm_data *host_data = (struct dm_data *)data;
++	char *orig = NULL;
+ 
+ 	switch (action) {
+ 		case VALUECHECK:
+@@ -2029,16 +2139,19 @@
+ 			if (bbfdm_validate_string(ctx, value, -1, 15, NULL, IPv4Address))
+ 				return FAULT_9007;
+ 
++			dmuci_get_value_by_section_string(host_data->config_section, "ip", &orig);
++			if (DM_STRCMP(orig, value) == 0)
++				return 0;
++
+ 			// Check if ip exists
+-			dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "dhcp_pool", &dhcp_pool);
+-			if (check_dhcp_host_option_exists(dhcp_pool, "ip", value)) {
++			if (check_dhcp_host_option_exists(get_static_host_pool_section(host_data), host_data->config_section, "ip", value)) {
+ 				bbfdm_set_fault_message(ctx, "IP address conflicts with existing entries");
+ 				return FAULT_9007;
+ 			}
+ 
+ 			return 0;
+ 		case VALUESET:
+-			dmuci_set_value_by_section(((struct dm_data *)data)->config_section, "ip", value);
++			dmuci_set_value_by_section(host_data->config_section, "ip", value);
+ 			return 0;
+ 	}
+ 	return 0;
+@@ -2053,23 +2166,27 @@
+ 
+ static int set_DHCPv4ServerPoolStaticAddress_name(char *refparam, struct dmctx *ctx, void *data, char *instance, char *value, int action)
+ {
+-	char *dhcp_pool = NULL;
++	struct dm_data *host_data = (struct dm_data *)data;
++	char *orig = NULL;
+ 
+ 	switch (action) {
+ 		case VALUECHECK:
+ 			if (bbfdm_validate_string(ctx, value, -1, 64, NULL, NULL))
+ 				return FAULT_9007;
+ 
++			dmuci_get_value_by_section_string(host_data->config_section, "name", &orig);
++			if (DM_STRCMP(orig, value) == 0)
++				return 0;
++
+ 			// Check if name exists
+-			dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "dhcp_pool", &dhcp_pool);
+-			if (check_dhcp_host_option_exists(dhcp_pool, "name", value)) {
++			if (check_dhcp_host_option_exists(get_static_host_pool_section(host_data), host_data->config_section, "name", value)) {
+ 				bbfdm_set_fault_message(ctx, "Name %s already used", value);
+ 				return FAULT_9007;
+ 			}
+ 
+ 			return 0;
+ 		case VALUESET:
+-			dmuci_set_value_by_section(((struct dm_data *)data)->config_section, "name", value);
++			dmuci_set_value_by_section(host_data->config_section, "name", value);
+ 			return 0;
+ 	}
+ 	return 0;
+--- a/src/dhcpv4.h	2026-09-30 16:13:24.000000000 +0600
++++ b/src/dhcpv4.h	2026-11-18 15:38:40.135857650 +0600
+@@ -52,5 +52,6 @@
+ bool get_dhcp_client_relay_interface_enable(void *data);
+ void fill_dhcp_option_value(char *option, char *tag, size_t tag_size, char *value, size_t value_size);
+ int interface_get_ipv4(char *interface, uint32_t *addr, unsigned *bits);
++bool dhcp_host_belongs_to_pool(struct uci_section *pool_s, struct uci_section *host_s);
+ char *get_dhcp_option_name(int tag);
+ #endif

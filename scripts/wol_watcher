@@ -1,0 +1,20 @@
+#!/bin/sh /etc/rc.common
+
+START=99
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance wol_watcher
+	procd_set_param command /bin/sh -c '
+		while true; do
+			VAL=$(uci -q get cwmp.cpe.provisioning_code)
+			case "$VAL" in
+				WOL_OK*|"00:00:00:00:00:00"|"") ;;
+				*) [ -x /usr/bin/tr069-wol.sh ] && /usr/bin/tr069-wol.sh ;;
+			esac
+			sleep 2
+		done
+	'
+	procd_set_param respawn
+	procd_close_instance
+}

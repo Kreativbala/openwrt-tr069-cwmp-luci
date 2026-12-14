@@ -1,0 +1,91 @@
+# OpenWrt 25.12.6 ImageBuilder package list for Xiaomi Mi Router AX3000T
+# Profile default packages (kmod-mt7915e, kmod-mt7981-firmware, mt7981-wo-firmware) are automatic.
+
+# LuCI Web UI & Russian translations & HTTPS
+luci
+luci-ssl
+luci-i18n-base-ru
+luci-i18n-firewall-ru
+luci-i18n-package-manager-ru
+luci-app-attendedsysupgrade
+luci-i18n-attendedsysupgrade-ru
+owut
+
+# TR-069 / TR-181 + STUN stack (custom APKs from packages/aarch64_cortex-a53)
+bbf_configmngr
+bbfdmd
+dhcpmngr
+dm-service
+ethmngr
+firewallmngr
+hostmngr
+icwmp
+libbbfdm-api1.0
+libbbfdm-ubus
+libeasy
+libethernet
+libwifi
+libwifiutils
+mxml
+netmngr
+stunc
+sysmngr
+wifimngr
+
+# Wake-on-LAN (LAN + TR-069 trigger + LuCI UI)
+etherwake
+wakeonlan
+luci-app-wol
+luci-i18n-wol-ru
+
+# VPN (unconfigured / clean)
+tailscale
+wireguard-tools
+luci-proto-wireguard
+
+# Adblock / DNS filtering (disabled by default until configured)
+adblock-fast
+luci-app-adblock-fast
+luci-i18n-adblock-fast-ru
+
+# Traffic shaping / SQM QoS (disabled by default until configured)
+sqm-scripts
+luci-app-sqm
+luci-i18n-sqm-ru
+
+# Monitoring & Thermal Graphs (collectd + RRDtool)
+collectd
+collectd-mod-cpu
+collectd-mod-interface
+collectd-mod-iwinfo
+collectd-mod-load
+collectd-mod-memory
+collectd-mod-network
+collectd-mod-rrdtool
+collectd-mod-thermal
+luci-app-statistics
+luci-i18n-statistics-ru
+
+# Dynamic DNS, UPnP, IPTV UDP proxy
+ddns-scripts
+ddns-scripts-services
+luci-app-ddns
+luci-i18n-ddns-ru
+miniupnpd-nftables
+luci-app-upnp
+luci-i18n-upnp-ru
+udpxy
+luci-app-udpxy
+luci-i18n-udpxy-ru
+igmpproxy
+
+# Core CLI tools & full utilities (avoid busybox applet limitations)
+ip-full
+grep
+sed
+gawk
+flock
+coreutils-sort
+curl
+tcpdump
+mc

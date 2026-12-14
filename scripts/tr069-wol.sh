@@ -9,8 +9,8 @@ MAC=$(echo "$VAL" | sed -nE 's/^([0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]
 if [ -n "$MAC" ] && [ "$MAC" != "00:00:00:00:00:00" ]; then
 	logger -t wol "TR-069 Wake-on-LAN triggered for MAC $MAC"
 	for i in 1 2 3; do
-		/usr/bin/etherwake -D -i br-lan "$MAC" 2>/dev/null || true
-		/usr/bin/etherwake -i br-lan "$MAC" 2>/dev/null || true
+		/usr/bin/etherwake -D -b -i br-lan "$MAC" 2>/dev/null || true
+		/usr/bin/etherwake -b -i br-lan "$MAC" 2>/dev/null || true
 	done
 	uci -q set cwmp.cpe.provisioning_code="WOL_OK:$MAC"
 	uci -q commit cwmp

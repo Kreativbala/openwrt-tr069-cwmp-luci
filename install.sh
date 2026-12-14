@@ -1,66 +1,60 @@
 #!/bin/sh
-# One-step installer for OpenWrt 25.12+ (aarch64_cortex-a53 / MediaTek Filogic)
+# Installer for TR-069 / TR-181 (icwmp + stunc + bbfdm + LuCI UI + WoL over TR-069)
+# Compatible with OpenWrt 25.12 (APK package manager, aarch64_cortex-a53)
+
 set -e
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
-DIR="$(cd "$(dirname "$0")" && pwd)"
-
-echo "[1/5] Installing TR-069 (icwmp, stunc, bbfdm) packages..."
-apk add --allow-untrusted "$DIR"/packages/aarch64_cortex-a53/*.apk
-
-echo "[2/5] Installing LuCI TR-069 (CWMP) Web UI..."
-cp -f "$DIR/luci-app-cwmp/htdocs/luci-static/resources/view/cwmp.js" /www/luci-static/resources/view/cwmp.js
-cp -f "$DIR/luci-app-cwmp/root/usr/share/luci/menu.d/luci-app-cwmp.json" /usr/share/luci/menu.d/luci-app-cwmp.json
-cp -f "$DIR/luci-app-cwmp/root/usr/share/rpcd/acl.d/luci-app-cwmp.json" /usr/share/rpcd/acl.d/luci-app-cwmp.json
-
-# Register cwmp and stunc in ucitrack so LuCI Save & Apply restarts icwmpd and stunc
-if ! uci -q show ucitrack | grep -q "ucitrack.@cwmp"; then
-	uci add ucitrack cwmp >/dev/null
-	uci set ucitrack.@cwmp[-1].init='icwmpd'
-fi
-if ! uci -q show ucitrack | grep -q "ucitrack.@stunc"; then
-	uci add ucitrack stunc >/dev/null
-	uci set ucitrack.@stunc[-1].init='stunc'
-fi
-uci commit ucitrack
-
-echo "[3/5] Preventing legacy iptables warning on fw4/nftables systems..."
-uci -q delete firewall.hosts || true
-uci commit firewall
-if [ -f /usr/share/hostmngr/hosts_acl.sh ]; then
-	printf '#!/bin/sh\nexit 0\n' > /usr/share/hostmngr/hosts_acl.sh
-	chmod +x /usr/share/hostmngr/hosts_acl.sh
-fi
-iptables -F 2>/dev/null || true
-iptables -X 2>/dev/null || true
-nft delete table ip filter 2>/dev/null || true
-
-echo "[4/5] Auto-populating factory device info (Serial / MAC / Model) for TR-069..."
-mkdir -p /etc/board-db/config
-if [ ! -f /etc/board-db/config/device ]; then
-	SN=$(strings /dev/mtd2 2>/dev/null | awk -F= '/^SN=/{print $2; exit}')
-	[ -z "$SN" ] && SN=$(cat /sys/class/net/br-lan/address 2>/dev/null | tr -d ':' | tr 'a-f' 'A-F')
-	MAC=$(cat /sys/class/net/br-lan/address 2>/dev/null)
-	OUI=$(echo "$MAC" | cut -d: -f1-3 | tr -d ':' | tr 'a-f' 'A-F')
-	MODEL=$(jsonfilter -i /etc/board.json -e '@.model.name' 2>/dev/null || echo "OpenWrt")
-	cat << EOF > /etc/board-db/config/device
-config device 'deviceinfo'
-	option Manufacturer 'OpenWrt'
-	option ManufacturerOUI '$OUI'
-	option ModelName '$MODEL'
-	option ProductClass 'OpenWrt'
-	option SerialNumber '$SN'
-	option HardwareVersion '1.0'
-	option SoftwareVersion '$(awk -F"'" '/DISTRIB_RELEASE/{print $2}' /etc/openwrt_release)'
-	option BaseMacAddr '$MAC'
-EOF
+echo "=== Installing custom TR-069/TR-181 APK packages ==="
+if [ ! -d "$SCRIPT_DIR/packages/aarch64_cortex-a53" ]; then
+	echo "ERROR: packages/aarch64_cortex-a53 not found!"
+	exit 1
 fi
 
-echo "[5/5] Restarting services..."
-rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache*
-/etc/init.d/rpcd restart
-/etc/init.d/uhttpd restart
-/etc/init.d/bbfdmd restart
-/etc/init.d/stunc restart || true
-/etc/init.d/icwmpd restart
+# Install packages cleanly without rewriting existing configs; allow-untrusted needed for self-built APKs
+apk add --allow-untrusted "$SCRIPT_DIR"/packages/aarch64_cortex-a53/*.apk
 
-echo "Done! Log out and log back into LuCI -> Services -> TR-069 (CWMP)"
+echo "=== Installing LuCI TR-069 web interface ==="
+mkdir -p /www/luci-static/resources/view \
+         /usr/share/luci/menu.d \
+         /usr/share/rpcd/acl.d
+cp "$SCRIPT_DIR/luci-app-cwmp/htdocs/luci-static/resources/view/cwmp.js" /www/luci-static/resources/view/
+cp "$SCRIPT_DIR/luci-app-cwmp/root/usr/share/luci/menu.d/luci-app-cwmp.json" /usr/share/luci/menu.d/
+cp "$SCRIPT_DIR/luci-app-cwmp/root/usr/share/rpcd/acl.d/luci-app-cwmp.json" /usr/share/rpcd/acl.d/
+
+echo "=== Installing Wake-on-LAN & helper scripts ==="
+mkdir -p /usr/bin /etc/init.d /etc/hotplug.d/iface
+cp "$SCRIPT_DIR/scripts/tr069-wol.sh" /usr/bin/tr069-wol.sh
+chmod 755 /usr/bin/tr069-wol.sh
+cp "$SCRIPT_DIR/scripts/wol_watcher" /etc/init.d/wol_watcher
+chmod 755 /etc/init.d/wol_watcher
+cp "$SCRIPT_DIR/scripts/99-wol-arp" /etc/hotplug.d/iface/99-wol-arp
+chmod 755 /etc/hotplug.d/iface/99-wol-arp
+
+echo "=== Applying board-db, fw4 fixes, WoL hooks, and clean defaults ==="
+/bin/sh "$SCRIPT_DIR/scripts/05-tr069-board-db"
+/bin/sh "$SCRIPT_DIR/scripts/zzz-tr069-setup"
+
+echo "=== Clearing LuCI cache and restarting services ==="
+rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null || true
+/etc/init.d/rpcd restart 2>/dev/null || true
+/etc/init.d/uhttpd restart 2>/dev/null || true
+/etc/init.d/bbf_configd enable 2>/dev/null || true
+/etc/init.d/bbf_configd restart 2>/dev/null || true
+/etc/init.d/bbfdmd enable 2>/dev/null || true
+/etc/init.d/bbfdmd restart 2>/dev/null || true
+/etc/init.d/bbfdm.services enable 2>/dev/null || true
+/etc/init.d/bbfdm.services restart 2>/dev/null || true
+/etc/init.d/wol_watcher enable 2>/dev/null || true
+/etc/init.d/wol_watcher restart 2>/dev/null || true
+
+if [ "$(uci -q get stunc.stunc.enabled)" = "1" ]; then
+	/etc/init.d/stunc enable 2>/dev/null || true
+	/etc/init.d/stunc restart 2>/dev/null || true
+fi
+if [ "$(uci -q get cwmp.cpe.enable)" = "1" ]; then
+	/etc/init.d/icwmpd enable 2>/dev/null || true
+	/etc/init.d/icwmpd restart 2>/dev/null || true
+fi
+
+echo "=== Done! Configure TR-069 & STUN in LuCI -> Services -> TR-069 (CWMP). ==="

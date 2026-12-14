@@ -1,0 +1,123 @@
+--- a/tr181/bbfdm_plugin.c
++++ b/tr181/bbfdm_plugin.c
+@@ -6311,6 +6311,107 @@
+ {0}
+ };
+ 
++
++static int get_WiFiSSID_OperatingFrequencyBand(char *refparam, struct dmctx *ctx, void *data, char *instance, char **value)
++{
++	char *device = NULL, *band = NULL;
++	dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "device", &device);
++	if (device && *device)
++		dmuci_get_option_value_string("wireless", device, "band", &band);
++	if (band && strcmp(band, "5g") == 0)
++		*value = "5GHz";
++	else if (band && strcmp(band, "6g") == 0)
++		*value = "6GHz";
++	else
++		*value = "2.4GHz";
++	return 0;
++}
++
++static int get_WiFiSSID_Standard(char *refparam, struct dmctx *ctx, void *data, char *instance, char **value)
++{
++	char *device = NULL, *band = NULL;
++	dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "device", &device);
++	if (device && *device)
++		dmuci_get_option_value_string("wireless", device, "band", &band);
++	*value = (band && strcmp(band, "5g") == 0) ? "802.11a/n/ac/ax" : "802.11b/g/n/ax";
++	return 0;
++}
++
++static int get_WiFiSSID_Channel(char *refparam, struct dmctx *ctx, void *data, char *instance, char **value)
++{
++	char *device = NULL, *ch = NULL;
++	dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "device", &device);
++	if (device && *device)
++		dmuci_get_option_value_string("wireless", device, "channel", &ch);
++	if (!ch || !*ch || strcmp(ch, "auto") == 0)
++		*value = (device && strcmp(device, "radio1") == 0) ? "36" : "1";
++	else
++		*value = ch;
++	return 0;
++}
++
++static int set_WiFiSSID_Channel(char *refparam, struct dmctx *ctx, void *data, char *instance, char *value, int action)
++{
++	char *device = NULL;
++
++	switch (action) {
++		case VALUECHECK:
++			if (bbfdm_validate_unsignedInt(ctx, value, RANGE_ARGS{{"0", "255"}}, 1))
++				return FAULT_9007;
++			return 0;
++		case VALUESET:
++			dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "device", &device);
++			if (device && *device) {
++				if (strcmp(value, "0") == 0)
++					dmuci_set_value("wireless", device, "channel", "auto");
++				else
++					dmuci_set_value("wireless", device, "channel", value);
++			}
++			return 0;
++	}
++	return 0;
++}
++
++static int get_WiFiSSID_AutoChannelEnable(char *refparam, struct dmctx *ctx, void *data, char *instance, char **value)
++{
++	char *device = NULL, *ch = NULL;
++	dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "device", &device);
++	if (device && *device)
++		dmuci_get_option_value_string("wireless", device, "channel", &ch);
++	*value = (!ch || !*ch || strcmp(ch, "auto") == 0) ? "1" : "0";
++	return 0;
++}
++
++static int set_WiFiSSID_AutoChannelEnable(char *refparam, struct dmctx *ctx, void *data, char *instance, char *value, int action)
++{
++	char *device = NULL;
++	bool b;
++
++	switch (action) {
++		case VALUECHECK:
++			if (bbfdm_validate_boolean(ctx, value))
++				return FAULT_9007;
++			return 0;
++		case VALUESET:
++			dmuci_get_value_by_section_string(((struct dm_data *)data)->config_section, "device", &device);
++			if (device && *device) {
++				string_to_bool(value, &b);
++				if (b) {
++					dmuci_set_value("wireless", device, "channel", "auto");
++				} else {
++					char *ch = NULL;
++					dmuci_get_option_value_string("wireless", device, "channel", &ch);
++					if (!ch || !*ch || strcmp(ch, "auto") == 0) {
++						const char *def_ch = (strcmp(device, "radio1") == 0) ? "36" : "1";
++						dmuci_set_value("wireless", device, "channel", def_ch);
++					}
++				}
++			}
++			return 0;
++	}
++	return 0;
++}
++
+ DMLEAF tWiFiSSIDParams[] = {
+ /* PARAM, permission, type, getvalue, setvalue, bbfdm_type, version*/
+ {"Alias", &DMWRITE, DMT_STRING, get_WiFi_Alias, set_WiFi_Alias, BBFDM_BOTH, DM_FLAG_UNIQUE},
+@@ -6322,6 +6423,12 @@
+ {"LowerLayers", &DMWRITE, DMT_STRING, get_WiFiSSID_LowerLayers, set_WiFiSSID_LowerLayers, BBFDM_BOTH, DM_FLAG_REFERENCE},
+ {"BSSID", &DMREAD, DMT_STRING, get_WiFiSSID_BSSID, NULL, BBFDM_BOTH},
+ {"MACAddress", &DMREAD, DMT_STRING, get_WiFiSSID_MACAddress, NULL, BBFDM_BOTH},
++{"KeyPassphrase", &DMWRITE, DMT_STRING, get_WiFiAccessPointSecurity_KeyPassphrase, set_WiFiAccessPointSecurity_KeyPassphrase, BBFDM_BOTH},
++{"SSIDAdvertisementEnabled", &DMWRITE, DMT_BOOL, get_WiFiAccessPoint_SSIDAdvertisementEnabled, set_WiFiAccessPoint_SSIDAdvertisementEnabled, BBFDM_BOTH},
++{"OperatingFrequencyBand", &DMREAD, DMT_STRING, get_WiFiSSID_OperatingFrequencyBand, NULL, BBFDM_BOTH},
++{"Standard", &DMREAD, DMT_STRING, get_WiFiSSID_Standard, NULL, BBFDM_BOTH},
++{"Channel", &DMWRITE, DMT_UNINT, get_WiFiSSID_Channel, set_WiFiSSID_Channel, BBFDM_BOTH},
++{"AutoChannelEnable", &DMWRITE, DMT_BOOL, get_WiFiSSID_AutoChannelEnable, set_WiFiSSID_AutoChannelEnable, BBFDM_BOTH},
+ {0}
+ };
+ 

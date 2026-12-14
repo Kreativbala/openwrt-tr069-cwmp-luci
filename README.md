@@ -1,198 +1,215 @@
-# OpenWrt 25.12+ TR-069 (CWMP) + STUN + TR-181 (BBFDM) + LuCI Web UI
+# OpenWrt 25.12.6 — TR-069 / TR-181 + STUN + WoL + VPN Clean Build (`Xiaomi AX3000T` & `aarch64_cortex-a53`)
 
-[![License: GPL v2](https://img.shields.io/badge/License-GPL_v2-blue.svg)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
-[![OpenWrt](https://img.shields.io/badge/OpenWrt-25.12%2B-00B5E2.svg)](https://openwrt.org/)
-[![Architecture](https://img.shields.io/badge/Arch-aarch64__cortex--a53%20(Filogic)-success.svg)](#supported-devices)
-
-🇬🇧 **[English Documentation](#english-documentation)** | 🇷🇺 **[Документация на русском языке](#документация-на-русском-языке)**
+**[🇷🇺 Русский](#русский) | [🇬🇧 English](#english)**
 
 ---
 
-<a name="english-documentation"></a>
-## 🇬🇧 English Documentation
+<a id="русский"></a>
+## 🇷🇺 Русский
 
-### Overview
+«Пустая» (полностью очищенная от любых учётных данных, ключей VPN, Wi-Fi паролей и личных настроек) модифицированная прошивка и набор пакетов на базе **OpenWrt 25.12.6** (`r33311-981c978eff`, ядро `6.12.112`) для **Xiaomi Mi Router AX3000T** (`xiaomi_mi-router-ax3000t`, `mediatek/filogic`), а также установщик [`install.sh`](install.sh) для любых устройств `aarch64_cortex-a53` с OpenWrt `25.12.x`.
 
-This project provides the **first complete, production-ready TR-069 (CWMP) + STUN + TR-181 (BBFDM Microservices) stack with a native LuCI Web Interface (`luci-app-cwmp`)** for **OpenWrt 25.12+** (`apk` package manager).
+> **Гарантия чистоты:** в образе и репозитории **нет** пароля `root`, ключей `dropbear`, `tailscaled.state`, ключей WireGuard, SSID/паролей Wi-Fi, логинов PPPoE, адресов ACS/STUN и персональных MAC-адресов. На первом запуске роутер автоматически считывает свой собственный серийный номер (`/dev/mtd2` `Bdata`) и базовый MAC, а службы **TR-069 (`icwmpd`)**, **STUN (`stunc`)**, **Adblock-fast** и **SQM** оставлены выключенными до ввода ваших данных.
 
-Originally developed and tested for ISP deployments with **GenieACS**, it turns modern OpenWrt routers (such as Xiaomi AX3000T, Redmi AX6000, GL.iNet Flint 2, Cudy WR3000, Asus TUF-AX4200, and other MediaTek Filogic `aarch64_cortex-a53` devices) into fully managed carrier-grade CPEs.
+### 1. Что входит в модифицированную сборку
 
-### Key Features
+| Категория | Пакеты / компоненты | Назначение |
+| :--- | :--- | :--- |
+| **TR-069 / TR-181 + STUN** | 19 пропатченных `.apk` (`icwmp`, `stunc`, `bbfdmd`, `bbf_configmngr`, `dm-service`, `dhcpmngr`, `firewallmngr`, `wifimngr`, `ethmngr`, `hostmngr`, `netmngr`, `sysmngr`, `lib*`) | Полный стек CWMP/TR-069 + TR-181 (`Device.*`) с совместимостью под `firewall4` (`nftables`) |
+| **Веб-интерфейс TR-069** | [`luci-app-cwmp`](luci-app-cwmp/) (`cwmp.js`, ACL, меню) + `luci-ssl` + русский перевод `luci-i18n-*-ru` | Раздел **Службы → TR-069 (CWMP)** в LuCI по HTTPS |
+| **Wake-on-LAN (LAN + TR-069)** | `etherwake`, `wakeonlan`, `luci-app-wol`, [`tr069-wol.sh`](scripts/tr069-wol.sh), [`wol_watcher`](scripts/wol_watcher), [`99-wol-arp`](scripts/99-wol-arp) | Локальное пробуждение из LuCI + удалённое через `Device.DeviceInfo.ProvisioningCode` или Directed Broadcast `<LAN>.254:9` по VPN |
+| **VPN (пустые, без ключей)** | `tailscale` (с [`tailscale.init`](scripts/tailscale.init): `GOGC=30`, `GOMEMLIMIT=25MiB`), `wireguard-tools`, `luci-proto-wireguard` | Готовы к вводу ваших ключей; лимит памяти защищает 256 МБ ОЗУ AX3000T от OOM |
+| **Фильтрация и QoS** | `adblock-fast` + `luci-app-adblock-fast`, `sqm-scripts` + `luci-app-sqm` | Блокировка рекламы DNS и CAKE QoS против bufferbloat (отключены по умолчанию) |
+| **Мониторинг и утилиты** | `collectd` + `collectd-mod-thermal` + `luci-app-statistics`, `ddns-scripts`, `miniupnpd-nftables`, `udpxy`, `igmpproxy`, `owut`, `ip-full`, GNU `grep`/`sed`, `gawk`, `flock`, `coreutils-sort`, `curl`, `tcpdump`, `mc` | Графики температуры/CPU/Wi-Fi/трафика, DDNS, UPnP, IPTV UDP-proxy и полноценные CLI-утилиты вместо урезанных апплетов BusyBox |
 
-1. **Native LuCI Graphical Interface (`luci-app-cwmp`)**
-   - Integrated directly into **LuCI → Services → TR-069 (CWMP)**.
-   - **ACS Server Tab:** Configure ACS URL (`http://...` or `https://...`), ACS Username/Password, Periodic Inform Enable, Periodic Inform Interval, and WAN interface binding.
-   - **CPE Client Tab:** Enable/disable CWMP daemon, configure incoming Connection Request Username, Password, Port (`7547`), and Log Level.
-   - **STUN (NAT Traversal) Tab:** Enable/disable `stunc`, set STUN Server address, Port (`3478`), Username/Password, and KeepAlive interval so the ACS can trigger instant Connection Requests (`Summon`) even when the router is behind carrier-grade NAT (CGNAT).
-   - Full `ucitrack` & `rpcd` ACL integration: clicking **Save & Apply** in LuCI automatically applies changes and restarts `icwmpd` and `stunc`.
-
-2. **Complete TR-181 (`Device.*`) BBFDM Microservice Stack**
-   - Includes `bbfdmd`, `dm-service`, `icwmp`, `stunc`, and all essential domain managers:
-     - `sysmngr` (`Device.DeviceInfo.*`, `Device.Time.*`)
-     - `netmngr` (`Device.IP.*`, `Device.PPP.*`, `Device.Routing.*`, `Device.NAT.*`)
-     - `ethmngr` (`Device.Ethernet.*`)
-     - `wifimngr` (`Device.WiFi.*`)
-     - `dhcpmngr` (`Device.DHCPv4.*`, `Device.DHCPv6.*`)
-     - `hostmngr` (`Device.Hosts.*` — connected LAN & Wi-Fi clients with signal/MAC/IP)
-
-3. **ISP-Friendly Patches Included in Prebuilt Packages**
-   - **`libbbfdm-api1.0` Patch (CWMP Password Visibility):** By default, IOPSYS BBFDM hides parameters marked with `DM_FLAG_SECURE` (such as Wi-Fi `KeyPassphrase` and PPPoE passwords), returning an empty string `""` to the ACS. Our patched `libbbfdm-api1.0` allows CWMP (`PROTO_CWMP`) to read and manage Wi-Fi passwords in GenieACS.
-   - **`wifimngr` Patch (Unified `Device.WiFi.SSID.{i}` Table):** Exposes `KeyPassphrase`, `SSIDAdvertisementEnabled`, `OperatingFrequencyBand`, `Standard`, `Channel`, and `AutoChannelEnable` directly under `Device.WiFi.SSID.{i}` so ACS dashboards (like GenieACS) can display and edit all Wi-Fi parameters in a single table row per band (2.4 GHz & 5 GHz).
-   - **Automatic Factory Board Data Extraction:** Automatically populates `/etc/board-db/config/device` from factory NVRAM/`Bdata` (`/dev/mtd2`) so the router reports its true factory `SerialNumber`, `Manufacturer`, `ProductClass`, and `BaseMacAddr`.
-
-4. **Remote Wake-on-LAN (WoL) Behind CGNAT via TR-069 & STUN**
-   - Includes `scripts/tr069-wol.sh`, which hooks into `Device.DeviceInfo.ProvisioningCode` (`cwmp.cpe.provisioning_code`).
-   - Writing a target PC's MAC address (e.g., `AA:BB:CC:DD:EE:FF`) to `Device.DeviceInfo.ProvisioningCode` from GenieACS triggers an instant Connection Request over STUN, wakes up the LAN PC via `etherwake` on `br-lan`, and reports back `WOL_OK:AA:BB:CC:DD:EE:FF`.
+Подробное описание 5 кастомных C-патчей (`bbfdm`, `wifimngr`, `stunc`, `firewallmngr`, `dhcpmngr`) вынесено в [`patches/README.md`](patches/README.md).
 
 ---
 
-### Repository Structure
+### 2. Готовый образ `.bin` (Xiaomi Mi Router AX3000T)
 
-```text
-├── install.sh                                      # 1-command installer for OpenWrt 25.12+
-├── luci-app-cwmp/
-│   ├── htdocs/luci-static/resources/view/cwmp.js   # LuCI client-side view (Services -> TR-069)
-│   └── root/usr/share/
-│       ├── luci/menu.d/luci-app-cwmp.json          # LuCI menu registration
-│       └── rpcd/acl.d/luci-app-cwmp.json           # ubus / rpcd permissions for uci cwmp & stunc
-├── packages/aarch64_cortex-a53/                    # Prebuilt OpenWrt 25.12 .apk packages (18 pkgs)
-└── scripts/
-    └── tr069-wol.sh                                # Wake-on-LAN via TR-069 ProvisioningCode hook
-```
+Готовая прошивка прикреплена к [**GitHub Releases**](https://github.com/Kreativbala/openwrt-tr069-cwmp-luci/releases):
 
----
+- **Файл:** `openwrt-25.12.6-tr069-clean-mediatek-filogic-xiaomi_mi-router-ax3000t-squashfs-sysupgrade.bin`
+- **Размер:** `26 818 848` байт (`~25.6 MiB`)
+- **SHA-256:** `5425cc0e1c361cfa9259a0ea1c09e83bdabb6277c2b762ef609936f86ea3a290`
+- **Профиль:** `xiaomi_mi-router-ax3000t` (стандартная разметка флеш-памяти OpenWrt для AX3000T)
 
-### Supported Devices
+#### Вариант A: на роутере уже установлен OpenWrt (стандартная разметка `xiaomi,mi-router-ax3000t`)
+1. Скачайте `.bin` и `sha256sums.txt` из Releases и проверьте контрольную сумму (`sha256sum -c sha256sums.txt`).
+2. Прошейте **без сохранения старых настроек**:
+   - Через LuCI: **Система → Резервная копия / Перепрошивка → Прошить новый образ**, **снимите галочку «Сохранять настройки»** и выберите `.bin`.
+   - Или по SSH:
+     ```sh
+     sysupgrade -n /tmp/openwrt-25.12.6-tr069-clean-mediatek-filogic-xiaomi_mi-router-ax3000t-squashfs-sysupgrade.bin
+     ```
 
-The prebuilt `.apk` packages in `packages/aarch64_cortex-a53/` target **OpenWrt 25.12+** on **`aarch64_cortex-a53`** (MediaTek Filogic 820 / 830 / MT7981 / MT7986, Qualcomm IPQ, etc.), including:
-- **Xiaomi Mi Router AX3000T (`RD03`)**
-- **Xiaomi Redmi Router AX6000**
-- **GL.iNet GL-MT6000 (Flint 2) / GL-MT3000 (Beryl AX)**
-- **Cudy WR3000 / TR3000**
-- **Asus TUF-AX4200 / TUF-AX6000**
-- **Banana Pi BPI-R3 / BPI-R3 Mini**
+#### Вариант B: роутер сейчас на заводской прошивке Xiaomi (MiWiFi)
+> ⚠️ **Нельзя прошивать `sysupgrade.bin` напрямую поверх стокового интерфейса Xiaomi.**
+1. Откройте доступ по SSH и выполните первый шаг установки официального OpenWrt `25.12.6` (`openwrt-25.12.6-mediatek-filogic-xiaomi_mi-router-ax3000t-initramfs-factory.ubi`) по официальной инструкции [OpenWrt Wiki для Xiaomi Mi Router AX3000T](https://openwrt.org/toh/xiaomi/ax3000t).
+2. После загрузки в OpenWrt `initramfs` (по адресу `192.168.1.1`) установите наш `.bin` командой `sysupgrade -n` или через LuCI.
 
-*(Note: `luci-app-cwmp` itself is pure JavaScript/JSON and is **architecture-independent** — it works on any OpenWrt 21.02 / 22.03 / 23.05 / 24.10 / 25.12 router that uses `icwmp` and `stunc`).*
+> Для разметки **OpenWrt U-Bootmod** (`xiaomi_mi-router-ax3000t-ubootmod`) соберите `.itb` самостоятельно скриптом сборки (см. раздел 4).
 
 ---
 
-### Quick Installation
+### 3. Установка пакетов на уже работающий OpenWrt `25.12.x` (`install.sh`)
 
-Run the following commands on your OpenWrt 25.12 router via SSH:
+Подходит для любого роутера с OpenWrt `25.12` на архитектуре **`aarch64_cortex-a53`**:
 
 ```sh
-cd /tmp
-wget -O main.tar.gz https://github.com/Kreativbala/openwrt-tr069-cwmp-luci/archive/refs/heads/main.tar.gz
-tar -xzf main.tar.gz
-cd openwrt-tr069-cwmp-luci-main
-sh install.sh
+git clone https://github.com/Kreativbala/openwrt-tr069-cwmp-luci.git
+scp -r openwrt-tr069-cwmp-luci root@192.168.1.1:/tmp/
+ssh root@192.168.1.1 "cd /tmp/openwrt-tr069-cwmp-luci && chmod +x install.sh && ./install.sh"
 ```
 
-Or if `git` is installed on the router:
+Скрипт установит все 19 `.apk`-пакетов (`--allow-untrusted`), добавит LuCI-страницу TR-069, скрипты WoL (`tr069-wol.sh`, `wol_watcher`, `99-wol-arp`), пропишет `board-db` из `/dev/mtd2`/MAC, очистит несовместимые с `fw4` include-ы (`firewall.hosts`, `firewall.cwmp`) и оставит конфиги пустыми до вашей настройки (уже существующий `cwmp.acs.url` не перезаписывается).
+
+---
+
+### 4. Самостоятельная сборка `.bin` из репозитория (`imagebuilder/`)
+
+Требуется Linux x86_64 и [OpenWrt 25.12.6 ImageBuilder для `mediatek/filogic`](https://downloads.openwrt.org/releases/25.12.6/targets/mediatek/filogic/):
 
 ```sh
-git clone https://github.com/Kreativbala/openwrt-tr069-cwmp-luci.git /tmp/tr069
-sh /tmp/tr069/install.sh
+wget https://downloads.openwrt.org/releases/25.12.6/targets/mediatek/filogic/openwrt-imagebuilder-25.12.6-mediatek-filogic.Linux-x86_64.tar.zst
+tar --zstd -xf openwrt-imagebuilder-25.12.6-mediatek-filogic.Linux-x86_64.tar.zst
+
+git clone https://github.com/Kreativbala/openwrt-tr069-cwmp-luci.git
+cd openwrt-tr069-cwmp-luci
+./imagebuilder/build-ax3000t.sh ../openwrt-imagebuilder-25.12.6-mediatek-filogic.Linux-x86_64 xiaomi_mi-router-ax3000t
 ```
 
-After installation:
-1. Log in to **LuCI** (`http://192.168.1.1`) → **Services → TR-069 (CWMP)**.
-2. Enter your **ACS URL** (e.g. `http://acs.example.com:7547`), credentials, and STUN settings.
-3. Click **Save & Apply**.
+Для `ubootmod` передайте второй аргумент `xiaomi_mi-router-ax3000t-ubootmod`. Набор включаемых пакетов редактируется в [`imagebuilder/packages.list`](imagebuilder/packages.list), оверлей-файлы лежат в [`imagebuilder/files/`](imagebuilder/files/).
 
 ---
 
-### Enabling Wake-on-LAN Behind NAT via TR-069 (Optional)
+### 5. Что нужно прописать и настроить после прошивки (чек-лист)
 
-If you want to wake up computers on your home LAN remotely from your ACS (even behind CGNAT):
+После первой загрузки роутер доступен по адресу **`http://192.168.1.1`** (или **`https://192.168.1.1`**, пользователь `root`, **пароль пустой**). Рекомендуется настраивать по пунктам ниже:
 
+#### Шаг 1. Задайте пароль `root` и доступ по SSH
+- **LuCI:** `Система → Администрирование → Пароль маршрутизатора` (и при желании вкладка `SSH-ключи`).
+- **CLI:**
+  ```sh
+  passwd
+  ```
+
+#### Шаг 2. Интернет (`WAN` / PPPoE / DHCP) и подсеть `LAN`
+- **LuCI:** `Сеть → Интерфейсы → wan → Изменить`.
+  - Если у провайдера **PPPoE**: смените протокол на `PPPoE`, введите **логин** и **пароль** (`PAP/CHAP`). При необходимости добавьте VLAN-тег в `Устройства` (например `wan.<VLAN_ID>`).
+  - Если нужна другая подсеть `LAN` (например `192.168.0.1` вместо `192.168.1.1`): измените IPv4-адрес на интерфейсе `lan`. Хук [`99-wol-arp`](scripts/99-wol-arp) сам вычислит `<ваша_подсеть>.254` при подъёме `lan`.
+- **CLI (пример для PPPoE):**
+  ```sh
+  uci set network.wan.proto='pppoe'
+  uci set network.wan.username='ваш_pppoe_логин'
+  uci set network.wan.password='ваш_pppoe_пароль'
+  uci commit network && /etc/init.d/network reload
+  ```
+
+#### Шаг 3. Настройте Wi-Fi (2.4 ГГц и 5 ГГц)
+> ⚠️ По умолчанию радиомодули выключены или открыты до настройки безопасности, а выбор региона открывает полную таблицу каналов/мощности и 802.11ax (Wi-Fi 6).
+- **LuCI:** `Сеть → Беспроводная сеть`:
+  1. У каждого радиомодуля (`radio0` — 2.4 ГГц, `radio1` — 5 ГГц) во вкладке **Дополнительные настройки** укажите **Код страны** (например `RU`, `KG`, `DE`, `US`), ширину канала (`20MHz` для 2.4 ГГц, `80MHz` или `160MHz` для 5 ГГц).
+  2. Укажите **ESSID** (имя сети).
+  3. Во вкладке **Безопасность беспроводной сети** выберите **WPA2-PSK** или **WPA2-PSK/WPA3-SAE смешанный** (рекомендуется) и задайте пароль (от 8 символов).
+  4. Нажмите **Включить** для обеих сетей и **Сохранить и применить**.
+
+#### Шаг 4. Подключите TR-069 (CWMP) и STUN (если используете ACS, например GenieACS / Odoo)
+- **LuCI:** `Службы → TR-069 (CWMP)`:
+  - Вкладка **ACS & Periodic Inform**:
+    - `ACS URL`: адрес вашего сервера, например `https://acs.yourdomain.com:7547` (или `http://IP:7547`)
+    - `ACS Username` / `ACS Password`: учётные данные для авторизации на ACS
+    - `Periodic Inform Enable`: **вкл**, `Periodic Inform Interval`: `300` (секунд)
+  - Вкладка **CPE (Local Agent)**:
+    - `Enable CWMP`: **вкл**
+    - `CPE Username` / `CPE Password`: учётные данные, с которыми ACS делает Connection Request на роутер
+    - `Connection Request Port`: `7547`
+    - Поля `Manufacturer`, `OUI`, `Model Name`, `Product Class`, `Serial Number`, `Software Version` уже заполняются автоматически при первом старте.
+  - Вкладка **STUN (NAT Traversal)** *(если роутер за NAT/CGNAT провайдера или с серым IP)*:
+    - `Enable STUN`: **вкл**
+    - `STUN Server Address`: IP или домен вашего STUN/ACS-сервера
+    - `STUN Server Port`: `3478`
+    - `STUN Username` / `STUN Password`: при наличии авторизации на STUN
+    - `Min Keepalive` / `Max Keepalive`: `30` / `120`
+- **Фаервол для прямого Connection Request (только если не используется STUN и у роутера белый IP):**
+  Не открывайте порт `7547` для всего интернета — ограничьте доступ только IP-адресом вашего ACS в `Сеть → Межсетевой экран → Правила для трафика` (или через CLI):
+  ```sh
+  uci set firewall.cwmp_cr=rule
+  uci set firewall.cwmp_cr.name='Allow-TR069-ConnectionRequest'
+  uci set firewall.cwmp_cr.src='wan'
+  uci add_list firewall.cwmp_cr.proto='tcp'
+  uci add_list firewall.cwmp_cr.proto='udp'
+  uci set firewall.cwmp_cr.dest_port='7547'
+  uci set firewall.cwmp_cr.src_ip='IP_ВАШЕГО_ACS'
+  uci set firewall.cwmp_cr.target='ACCEPT'
+  uci commit firewall && /etc/init.d/firewall restart
+  ```
+- **Запуск сервисов TR-069 после заполнения настроек:**
+  ```sh
+  /etc/init.d/stunc enable && /etc/init.d/stunc restart
+  /etc/init.d/icwmpd enable && /etc/init.d/icwmpd restart
+  ```
+
+#### Шаг 5. Tailscale *(опционально)*
+В прошивке уже установлен `tailscale` и прописаны ограничения памяти (`GOGC=30`, `GOMEMLIMIT=25MiB`), но авторизация пустая:
 ```sh
-apk update && apk add etherwake luci-app-wol
-cp /tmp/openwrt-tr069-cwmp-luci-main/scripts/tr069-wol.sh /usr/bin/tr069-wol.sh
-chmod +x /usr/bin/tr069-wol.sh
-sed -i '/^for uci in/i /usr/bin/tr069-wol.sh &' /etc/bbfdm/bbf_default_reload.sh
+tailscale up
+# Если нужен доступ к домашней подсети 192.168.1.0/24 или передача WoL-пакетов:
+tailscale up --advertise-routes=192.168.1.0/24
 ```
+Затем добавьте интерфейс `tailscale0` (логическое имя в LuCI или `list device 'tailscale0'` / `list network`) в нужную зону фаервола (`lan` или отдельную зону VPN) в `Сеть → Межсетевой экран`.
 
-Then in GenieACS, set `Device.DeviceInfo.ProvisioningCode` to the target PC's MAC address (`AA:BB:CC:DD:EE:FF`) and commit.
+#### Шаг 6. WireGuard *(опционально)*
+- **LuCI:** `Сеть → Интерфейсы → Добавить новый интерфейс → Протокол WireGuard VPN`:
+  1. Сгенерируйте ключевую пару (кнопка в LuCI или `wg genkey | tee priv | wg pubkey > pub`).
+  2. Укажите локальный IP туннеля и добавьте peer (публичный ключ сервера, Endpoint `host:port`, `Allowed IPs`).
+  3. Привяжите интерфейс к зоне фаервола (`lan` или своей VPN-зоне).
 
----
----
+#### Шаг 7. Wake-on-LAN (пробуждение ПК локально и удалённо)
+1. **В самом ПК** в BIOS/UEFI и сетевой карте должен быть включён Wake-on-LAN / Magic Packet.
+2. **Локально из LuCI:** `Службы → Пробуждение по сети (Wake on LAN)` → выберите интерфейс `br-lan` и MAC/хост ПК (широковещательный флаг `-b` уже включён по умолчанию).
+3. **Удалённо через TR-069 (ACS):** запишите MAC-адрес целевого ПК (`AA:BB:CC:DD:EE:FF`) в параметр `Device.DeviceInfo.ProvisioningCode` и отправьте Connection Request. Хук `bbf_configmngr` / демон `wol_watcher` трижды отправит широковещательный Magic Packet через `etherwake -b -i br-lan` и запишет ответ `WOL_OK:AA:BB:CC:DD:EE:FF` обратно в `ProvisioningCode`. Перед следующим запуском с ACS нужно сначала сбросить `ProvisioningCode` (например в `00:00:00:00:00:00`).
+4. **Удалённо по VPN (UDP порт 9):** `99-wol-arp` автоматически держит статическую ARP-запись `<ваша_LAN_подсеть>.254 → ff:ff:ff:ff:ff:ff` на `br-lan`. Отправляя UDP Magic Packet (порт `9`) с VPN-клиента или сервера на адрес `.254` вашей LAN-подсети (например `192.168.1.254` или `192.168.0.254`), вы разбудите нужный ПК без открытия портов на WAN.
 
-<a name="документация-на-русском-языке"></a>
-## 🇷🇺 Документация на русском языке
-
-### О проекте
-
-Это **первый полноценный готовый стек TR-069 (CWMP) + STUN + TR-181 (микросервисы BBFDM) с графическим веб-интерфейсом для LuCI (`luci-app-cwmp`)** под **OpenWrt 25.12+** (пакетный менеджер `apk`).
-
-Проект разработан и протестирован для интернет-провайдеров и домашних пользователей, использующих **GenieACS** и другие ACS-серверы. Он превращает современные роутеры с OpenWrt (Xiaomi AX3000T, Redmi AX6000, Cudy WR3000, GL.iNet MT6000 и др. на базе `aarch64_cortex-a53` / MediaTek Filogic) в полностью управляемые операторские устройства с поддержкой работы за NAT.
-
----
-
-### Основные возможности
-
-1. **Графический интерфейс в LuCI (`luci-app-cwmp`)**
-   - Появляется прямо в меню **LuCI → Услуги (Services) → TR-069 (CWMP)**.
-   - **Вкладка «Сервер ACS»:** URL сервера (`http://...` или `https://...`), логин и пароль для авторизации на ACS, включение и интервал периодических отчётов (Periodic Inform), выбор WAN-интерфейса.
-   - **Вкладка «Клиент CPE (Роутер)»:** включение/отключение клиента, логин и пароль для входящих запросов от сервера (Connection Request), порт (`7547`), уровень детализации логов.
-   - **Вкладка «STUN (Работа за NAT)»:** включение STUN-клиента (`stunc`), адрес STUN-сервера, порт (`3478`), логин/пароль и интервал KeepAlive. Позволяет серверу ACS мгновенно опрашивать роутер (кнопка `Summon` в GenieACS) даже за «серым» IP провайдера (CGNAT).
-   - Полная интеграция с `ucitrack` и `rpcd`: при нажатии **«Сохранить и применить»** в LuCI настройки автоматически применяются и перезапускают службы `icwmpd` и `stunc`.
-
-2. **Полный стек микросервисов TR-181 (`Device.*`) BBFDM**
-   - Включает ядро `bbfdmd`, `dm-service`, `icwmp`, `stunc` и все модули данных:
-     - `sysmngr` (`Device.DeviceInfo.*`, `Device.Time.*` — аптайм, серийный номер, версия ПО, загрузка)
-     - `netmngr` (`Device.IP.*`, `Device.PPP.*`, `Device.Routing.*`, `Device.NAT.*` — WAN/LAN IP и PPPoE сессии)
-     - `ethmngr` (`Device.Ethernet.*` — статус, скорость и дуплекс LAN/WAN портов)
-     - `wifimngr` (`Device.WiFi.*` — управление точками доступа и радиомодулями 2.4 / 5 ГГц)
-     - `dhcpmngr` (`Device.DHCPv4.*`, `Device.DHCPv6.*` — настройки DHCP сервера и аренды)
-     - `hostmngr` (`Device.Hosts.*` — список подключённых проводных и Wi-Fi клиентов с их IP, MAC и уровнем сигнала)
-
-3. **Уникальные патчи для провайдеров (уже встроены в пакеты `.apk`)**
-   - **Патч `libbbfdm-api1.0` (Чтение паролей Wi-Fi и PPPoE через CWMP):** по умолчанию библиотека IOPSYS BBFDM скрывает параметры с флагом `DM_FLAG_SECURE`, отдавая пустую строку `""` вместо пароля Wi-Fi. Наш патч разрешает протоколу CWMP (`PROTO_CWMP`) читать и менять пароли Wi-Fi прямо из карточки абонента в GenieACS.
-   - **Патч `wifimngr` (Единая таблица Wi-Fi в `Device.WiFi.SSID.{i}`):** добавляет параметры `KeyPassphrase`, `SSIDAdvertisementEnabled`, `OperatingFrequencyBand`, `Standard`, `Channel` и `AutoChannelEnable` напрямую в ветку `Device.WiFi.SSID.{i}`. Благодаря этому в GenieACS все настройки 2.4 ГГц и 5 ГГц (имя сети, пароль, канал, частота, стандарт, скрытие SSID) отображаются и редактируются в одной удобной таблице.
-   - **Автоматическое чтение заводских данных (`Bdata`):** скрипт установки автоматически извлекает настоящий заводской серийный номер (`SN`), MAC-адрес и модель из раздела `/dev/mtd2` (`Bdata`) и записывает их в `/etc/board-db/config/device`.
-
-4. **Wake-on-LAN (Включение домашнего ПК) за «серым» IP / CGNAT через TR-069**
-   - В комплект входит скрипт `scripts/tr069-wol.sh`, который отслеживает параметр `Device.DeviceInfo.ProvisioningCode`.
-   - Если у вас дома «серый» IP (CGNAT) и проброс портов невозможен, вы просто заходите в GenieACS, вписываете MAC-адрес домашнего компьютера (например, `AA:BB:CC:DD:EE:FF`) в поле `Wake on LAN` (`Device.DeviceInfo.ProvisioningCode`) — сервер через STUN мгновенно передаёт команду роутеру, роутер посылает **Magic Packet** (`etherwake`) в локальную сеть `br-lan`, включает компьютер и возвращает статус `WOL_OK:AA:BB:CC:DD:EE:FF`.
+#### Шаг 8. Adblock-fast, SQM QoS и графики температуры *(опционально)*
+- **Adblock (`Службы → Adblock-fast`):** отключён по умолчанию. Перед включением добавьте домен вашего ACS в **Allowed Domains**, выберите нужные блок-листы (например HaGeZi / OISD Light — с учётом 256 МБ ОЗУ AX3000T) и нажмите Включить.
+- **SQM QoS (`Сеть → Управление очередями SQM`):** отключён по умолчанию. При необходимости включите на WAN-интерфейсе (`wan` или `pppoe-wan`), выберите дисциплину `cake`, скрипт `piece_of_cake.qos` и задайте `90–95%` от реальной скорости тарифа в `кбит/с` (Download/Upload). **Примечание:** программный SQM на CPU частично отключает аппаратный flow offloading (`flow_offloading_hw`) для шейпируемого трафика.
+- **Графики и температура (`Статистика → Графики`):** `collectd` с плагинами CPU, Interface, Wireless, Load, Memory, Thermal уже настроен и собирает метрики в `/tmp/rrd` (RAM).
 
 ---
 
-### Быстрая установка (в 1 команду)
+<a id="english"></a>
+## 🇬🇧 English
 
-Подключитесь к роутеру по SSH (`ssh root@192.168.1.1`) и выполните:
+A clean, credential-free ("empty") **OpenWrt 25.12.6** (`r33311-981c978eff`, kernel `6.12.112`) firmware build & package repository for **Xiaomi Mi Router AX3000T** (`xiaomi_mi-router-ax3000t`, `mediatek/filogic`), plus a standalone installer [`install.sh`](install.sh) for `aarch64_cortex-a53` OpenWrt `25.12.x` routers.
 
-```sh
-cd /tmp
-wget -O main.tar.gz https://github.com/Kreativbala/openwrt-tr069-cwmp-luci/archive/refs/heads/main.tar.gz
-tar -xzf main.tar.gz
-cd openwrt-tr069-cwmp-luci-main
-sh install.sh
-```
+> **Zero Secrets Included:** No `root` password, SSH keys, Tailscale state, WireGuard keys, Wi-Fi passwords, PPPoE credentials, ACS/STUN URLs/passwords, or personal MACs are present in the image or Git repository. At first boot, [`05-tr069-board-db`](scripts/05-tr069-board-db) dynamically reads each router's own serial number from `/dev/mtd2` (`Bdata`) and base MAC, while **TR-069 (`icwmpd`)**, **STUN (`stunc`)**, **Adblock-fast**, and **SQM** remain disabled until you enter your own settings.
 
-Скрипт `install.sh` автоматически:
-1. Установит все 18 пакетов `.apk` из папки `packages/aarch64_cortex-a53/`.
-2. Установит веб-интерфейс `luci-app-cwmp` в LuCI.
-3. Пропишет заводской серийный номер и MAC-адрес роутера для TR-069.
-4. Перезапустит службы `bbfdmd`, `stunc`, `icwmpd` и веб-сервер `uhttpd`.
+### 1. Included Stack
+- **TR-069 / TR-181 + STUN:** All 19 patched `aarch64_cortex-a53` `.apk` packages (`icwmp`, `stunc`, `bbfdmd`, `bbf_configmngr`, `dm-service`, `dhcpmngr`, `firewallmngr`, `wifimngr`, `ethmngr`, `hostmngr`, `netmngr`, `sysmngr`, `lib*`) + LuCI **Services → TR-069 (CWMP)** view (`luci-app-cwmp`). See [`patches/README.md`](patches/README.md) for all 5 custom C patches.
+- **Wake-on-LAN:** `etherwake` (`br-lan` + broadcast preconfigured), `wakeonlan`, `luci-app-wol`, [`tr069-wol.sh`](scripts/tr069-wol.sh) (triggers via `Device.DeviceInfo.ProvisioningCode` -> `WOL_OK:<MAC>`), `wol_watcher` procd service, `bbf_configmngr` hooks, and dynamic [`99-wol-arp`](scripts/99-wol-arp) (`<LAN_SUBNET>.254 -> ff:ff:ff:ff:ff:ff`).
+- **VPN (empty / unauthenticated):** `tailscale` (tuned via [`tailscale.init`](scripts/tailscale.init) with `GOGC=30` & `GOMEMLIMIT=25MiB` for 256 MB RAM devices), `wireguard-tools`, `luci-proto-wireguard`.
+- **Filtering, QoS & Monitoring:** `adblock-fast`, `sqm-scripts` (CAKE), `collectd` + `collectd-mod-thermal` + `luci-app-statistics`, `ddns-scripts`, `miniupnpd-nftables`, `udpxy`, `igmpproxy`, `luci-ssl`, Russian UI translations (`luci-i18n-*-ru`), `attendedsysupgrade` / `owut`.
+- **Full CLI Utilities:** `ip-full`, GNU `grep`, GNU `sed`, `gawk`, `flock`, `coreutils-sort`, `curl`, `tcpdump`, `mc`.
 
-После этого откройте браузер: **`http://192.168.1.1` → Услуги (Services) → TR-069 (CWMP)**.
+### 2. Installation Options
+1. **Flash Pre-built `.bin` (Xiaomi AX3000T)** from [GitHub Releases](https://github.com/Kreativbala/openwrt-tr069-cwmp-luci/releases):
+   - File: `openwrt-25.12.6-tr069-clean-mediatek-filogic-xiaomi_mi-router-ax3000t-squashfs-sysupgrade.bin` (`26,818,848` bytes, SHA-256: `5425cc0e1c361cfa9259a0ea1c09e83bdabb6277c2b762ef609936f86ea3a290`).
+   - **Already on OpenWrt (stock flash layout):** Flash via LuCI (`Backup / Flash Firmware`, uncheck **Keep settings**) or SSH (`sysupgrade -n ...sysupgrade.bin`).
+   - **On stock Xiaomi MiWiFi firmware:** First install official OpenWrt `25.12.6` `initramfs-factory.ubi` per the [OpenWrt AX3000T Wiki](https://openwrt.org/toh/xiaomi/ax3000t), then `sysupgrade -n` this `.bin`.
+2. **Install onto existing OpenWrt `25.12.x` (`aarch64_cortex-a53`):** Run `./install.sh` from the cloned repo on the router.
+3. **Rebuild locally with ImageBuilder:** Run `./imagebuilder/build-ax3000t.sh <path-to-openwrt-25.12.6-mediatek-filogic-imagebuilder> [xiaomi_mi-router-ax3000t|xiaomi_mi-router-ax3000t-ubootmod]`.
 
----
+### 3. Required Post-Install Configuration Checklist
+1. **Root Password & SSH:** Connect to `http(s)://192.168.1.1` (`root`, empty password) → **System → Administration** (`passwd`).
+2. **WAN / LAN:** **Network → Interfaces** → set `wan` PPPoE/DHCP/VLAN; optionally change `lan` IP (e.g. `192.168.0.1`).
+3. **Wi-Fi:** **Network → Wireless** → set **Country Code**, ESSID, **WPA2-PSK** or **WPA2/WPA3 Mixed** passphrase, enable `radio0` & `radio1`.
+4. **TR-069 & STUN:** **Services → TR-069 (CWMP)** → fill ACS URL, ACS/CPE credentials, enable CWMP (`300s` Inform interval recommended), and configure STUN (`3478`, keepalive `30`/`120`) **or** add a WAN firewall rule allowing TCP `7547` exclusively from your ACS server IP; then enable/start `stunc` and `icwmpd`.
+5. **VPN (Optional):** Run `tailscale up` over SSH (or configure WireGuard under **Network → Interfaces**), and attach the interface to the `lan` or a custom VPN firewall zone.
+6. **Wake-on-LAN (Optional):** Enable WoL in PC BIOS/NIC; wake locally in **Services → Wake on LAN**, via TR-069 by setting `Device.DeviceInfo.ProvisioningCode` to the target MAC (`WOL_OK:<MAC>` confirms execution), or via VPN UDP port `9` aimed at `<LAN_SUBNET>.254`.
+7. **Adblock-fast / SQM (Optional):** Both start disabled. Whitelist your ACS domain before enabling `adblock-fast`; configure `cake` / `piece_of_cake.qos` speeds (`kbit/s`) under **Network → SQM QoS** if desired.
 
-### Подключение Wake-on-LAN через TR-069 (опционально)
+## License / Лицензия
 
-Чтобы будить компьютеры в локальной сети через GenieACS (даже за NAT провайдера):
-
-```sh
-apk update && apk add etherwake luci-app-wol luci-i18n-wol-ru
-cp /tmp/openwrt-tr069-cwmp-luci-main/scripts/tr069-wol.sh /usr/bin/tr069-wol.sh
-chmod +x /usr/bin/tr069-wol.sh
-sed -i '/^for uci in/i /usr/bin/tr069-wol.sh &' /etc/bbfdm/bbf_default_reload.sh
-```
-
----
-
-### Лицензия / License
-
-Распространяется под открытой лицензией **GNU General Public License v2.0 (GPL-2.0)**. Вы можете свободно использовать, модифицировать и распространять этот проект.
+GPLv2 / Apache-2.0 — upstream components retain their respective OpenWrt / IOPSYS licenses. See [`LICENSE`](LICENSE).

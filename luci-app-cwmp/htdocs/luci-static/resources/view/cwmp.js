@@ -25,11 +25,11 @@ return view.extend({
 		s.addremove = false;
 
 		o = s.option(form.Value, 'url', _('ACS URL (Адрес сервера)'));
-		o.placeholder = 'http://acs.mega.kg:7547';
+		o.placeholder = 'http://acs.example.com:7547';
 		o.rmempty = false;
 
 		o = s.option(form.Value, 'userid', _('Логин ACS (Username)'));
-		o.placeholder = 'mega';
+		o.placeholder = 'username';
 
 		o = s.option(form.Value, 'passwd', _('Пароль ACS (Password)'));
 		o.password = true;
@@ -69,7 +69,7 @@ return view.extend({
 		o.placeholder = '7547';
 
 		o = s.option(form.Value, 'userid', _('Логин Connection Request'));
-		o.placeholder = 'mega';
+		o.placeholder = 'username';
 
 		o = s.option(form.Value, 'passwd', _('Пароль Connection Request'));
 		o.password = true;
@@ -106,14 +106,14 @@ return view.extend({
 		o.rmempty = false;
 
 		o = s.option(form.Value, 'server_address', _('Адрес STUN-сервера'));
-		o.placeholder = '77.235.14.31';
+		o.placeholder = 'stun.example.com';
 
 		o = s.option(form.Value, 'server_port', _('Порт STUN-сервера'));
 		o.datatype = 'port';
 		o.placeholder = '3478';
 
 		o = s.option(form.Value, 'username', _('Логин STUN'));
-		o.placeholder = 'mega';
+		o.placeholder = 'username';
 
 		o = s.option(form.Value, 'password', _('Пароль STUN'));
 		o.password = true;
