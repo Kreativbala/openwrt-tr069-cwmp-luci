@@ -24,6 +24,7 @@ IB_DIR=$(CDPATH= cd -- "$IB_DIR" && pwd)
 FILES_DIR="$SCRIPT_DIR/files"
 PKG_LIST="$SCRIPT_DIR/packages.list"
 CUSTOM_APKS="$REPO_DIR/packages/aarch64_cortex-a53"
+NOARCH_APKS="$REPO_DIR/packages/noarch"
 
 if [ ! -d "$CUSTOM_APKS" ]; then
 	echo "ERROR: Missing custom APKs directory: $CUSTOM_APKS" >&2
@@ -34,6 +35,9 @@ PACKAGES=$(sed 's/#.*$//' "$PKG_LIST" | tr '\r\n' '  ' | xargs)
 
 echo "=== Staging custom APKs into ImageBuilder packages/ ==="
 cp -f "$CUSTOM_APKS"/*.apk "$IB_DIR/packages/"
+if [ -d "$NOARCH_APKS" ] && ls "$NOARCH_APKS"/*.apk >/dev/null 2>&1; then
+	cp -f "$NOARCH_APKS"/*.apk "$IB_DIR/packages/"
+fi
 
 # Force fresh APK index once signing key exists so all 19 custom APKs are indexed
 make -C "$IB_DIR" -s _check_keys

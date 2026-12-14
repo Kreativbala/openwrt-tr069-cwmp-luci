@@ -1,9 +1,12 @@
 # OpenWrt 25.12.6 ImageBuilder package list for Xiaomi Mi Router AX3000T
 # Profile default packages (kmod-mt7915e, kmod-mt7981-firmware, mt7981-wo-firmware) are automatic.
 
-# LuCI Web UI & Russian translations & HTTPS
+# LuCI Web UI & Argon Theme & Russian translations & HTTPS
 luci
 luci-ssl
+luci-theme-argon
+luci-app-argon-config
+luci-i18n-argon-config-ru
 luci-i18n-base-ru
 luci-i18n-firewall-ru
 luci-i18n-package-manager-ru
@@ -42,6 +45,8 @@ luci-i18n-wol-ru
 tailscale
 wireguard-tools
 luci-proto-wireguard
+openconnect
+luci-proto-openconnect
 
 # Adblock / DNS filtering (disabled by default until configured)
 adblock-fast
@@ -86,6 +91,7 @@ sed
 gawk
 flock
 coreutils-sort
+coreutils-timeout
 curl
 tcpdump
 mc

@@ -16,11 +16,11 @@
 | Категория | Пакеты / компоненты | Назначение |
 | :--- | :--- | :--- |
 | **TR-069 / TR-181 + STUN** | 19 пропатченных `.apk` (`icwmp`, `stunc`, `bbfdmd`, `bbf_configmngr`, `dm-service`, `dhcpmngr`, `firewallmngr`, `wifimngr`, `ethmngr`, `hostmngr`, `netmngr`, `sysmngr`, `lib*`) | Полный стек CWMP/TR-069 + TR-181 (`Device.*`) с совместимостью под `firewall4` (`nftables`) |
-| **Веб-интерфейс TR-069** | [`luci-app-cwmp`](luci-app-cwmp/) (`cwmp.js`, ACL, меню) + `luci-ssl` + русский перевод `luci-i18n-*-ru` | Раздел **Службы → TR-069 (CWMP)** в LuCI по HTTPS |
+| **Веб-интерфейс и тема** | [`luci-app-cwmp`](luci-app-cwmp/) (`cwmp.js`, ACL, меню) + `luci-ssl` + **Argon `3.1.2-r1`** (`luci-theme-argon`, `luci-app-argon-config`, `luci-i18n-argon-config-ru` в [`packages/noarch/`](packages/noarch/)) + `luci-i18n-*-ru` | Раздел **Службы → TR-069 (CWMP)** в LuCI по HTTPS + современная тема Argon по умолчанию |
 | **Wake-on-LAN (LAN + TR-069)** | `etherwake`, `wakeonlan`, `luci-app-wol`, [`tr069-wol.sh`](scripts/tr069-wol.sh), [`wol_watcher`](scripts/wol_watcher), [`99-wol-arp`](scripts/99-wol-arp) | Локальное пробуждение из LuCI + удалённое через `Device.DeviceInfo.ProvisioningCode` или Directed Broadcast `<LAN>.254:9` по VPN |
-| **VPN (пустые, без ключей)** | `tailscale` (с [`tailscale.init`](scripts/tailscale.init): `GOGC=30`, `GOMEMLIMIT=25MiB`), `wireguard-tools`, `luci-proto-wireguard` | Готовы к вводу ваших ключей; лимит памяти защищает 256 МБ ОЗУ AX3000T от OOM |
+| **VPN (пустые, без ключей)** | `tailscale` (с [`tailscale.init`](scripts/tailscale.init): `GOGC=30`, `GOMEMLIMIT=25MiB`), `wireguard-tools`, `luci-proto-wireguard`, `openconnect`, `luci-proto-openconnect` | Готовы к вводу ваших ключей; лимит памяти защищает 256 МБ ОЗУ AX3000T от OOM |
 | **Фильтрация и QoS** | `adblock-fast` + `luci-app-adblock-fast`, `sqm-scripts` + `luci-app-sqm` | Блокировка рекламы DNS и CAKE QoS против bufferbloat (отключены по умолчанию) |
-| **Мониторинг и утилиты** | `collectd` + `collectd-mod-thermal` + `luci-app-statistics`, `ddns-scripts`, `miniupnpd-nftables`, `udpxy`, `igmpproxy`, `owut`, `ip-full`, GNU `grep`/`sed`, `gawk`, `flock`, `coreutils-sort`, `curl`, `tcpdump`, `mc` | Графики температуры/CPU/Wi-Fi/трафика, DDNS, UPnP, IPTV UDP-proxy и полноценные CLI-утилиты вместо урезанных апплетов BusyBox |
+| **Мониторинг и утилиты** | `collectd` + `collectd-mod-thermal` + `luci-app-statistics`, `ddns-scripts`, `miniupnpd-nftables`, `udpxy`, `igmpproxy`, `owut`, `ip-full`, GNU `grep`/`sed`, `gawk`, `flock`, `coreutils-sort`, `coreutils-timeout`, `curl`, `tcpdump`, `mc` | Графики температуры/CPU/Wi-Fi/трафика, DDNS, UPnP, IPTV UDP-proxy и полноценные CLI-утилиты вместо урезанных апплетов BusyBox |
 
 Подробное описание 5 кастомных C-патчей (`bbfdm`, `wifimngr`, `stunc`, `firewallmngr`, `dhcpmngr`) вынесено в [`patches/README.md`](patches/README.md).
 
@@ -31,8 +31,8 @@
 Готовая прошивка прикреплена к [**GitHub Releases**](https://github.com/Kreativbala/openwrt-tr069-cwmp-luci/releases):
 
 - **Файл:** `openwrt-25.12.6-tr069-clean-mediatek-filogic-xiaomi_mi-router-ax3000t-squashfs-sysupgrade.bin`
-- **Размер:** `26 818 848` байт (`~25.6 MiB`)
-- **SHA-256:** `5425cc0e1c361cfa9259a0ea1c09e83bdabb6277c2b762ef609936f86ea3a290`
+- **Размер:** `28 836 128` байт (`~27.5 MiB`, полный состав из 324 пакетов)
+- **SHA-256:** `ab9d2012c39b8fff18bbfcab99cec4f198bb71677c21e12364ea8a68f92d0363`
 - **Профиль:** `xiaomi_mi-router-ax3000t` (стандартная разметка флеш-памяти OpenWrt для AX3000T)
 
 #### Вариант A: на роутере уже установлен OpenWrt (стандартная разметка `xiaomi,mi-router-ax3000t`)
@@ -63,7 +63,7 @@ scp -r openwrt-tr069-cwmp-luci root@192.168.1.1:/tmp/
 ssh root@192.168.1.1 "cd /tmp/openwrt-tr069-cwmp-luci && chmod +x install.sh && ./install.sh"
 ```
 
-Скрипт установит все 19 `.apk`-пакетов (`--allow-untrusted`), добавит LuCI-страницу TR-069, скрипты WoL (`tr069-wol.sh`, `wol_watcher`, `99-wol-arp`), пропишет `board-db` из `/dev/mtd2`/MAC, очистит несовместимые с `fw4` include-ы (`firewall.hosts`, `firewall.cwmp`) и оставит конфиги пустыми до вашей настройки (уже существующий `cwmp.acs.url` не перезаписывается).
+Скрипт установит все 19 `.apk`-пакетов TR-069 + 3 `.apk` темы Argon (`--allow-untrusted`), добавит LuCI-страницу TR-069, скрипты WoL (`tr069-wol.sh`, `wol_watcher`, `99-wol-arp`), пропишет `board-db` из `/dev/mtd2`/MAC, очистит несовместимые с `fw4` include-ы (`firewall.hosts`, `firewall.cwmp`) и оставит конфиги пустыми до вашей настройки (уже существующий `cwmp.acs.url` не перезаписывается).
 
 ---
 
@@ -160,11 +160,14 @@ tailscale up --advertise-routes=192.168.1.0/24
 ```
 Затем добавьте интерфейс `tailscale0` (логическое имя в LuCI или `list device 'tailscale0'` / `list network`) в нужную зону фаервола (`lan` или отдельную зону VPN) в `Сеть → Межсетевой экран`.
 
-#### Шаг 6. WireGuard *(опционально)*
-- **LuCI:** `Сеть → Интерфейсы → Добавить новый интерфейс → Протокол WireGuard VPN`:
+#### Шаг 6. WireGuard и OpenConnect *(опционально)*
+- **WireGuard (`Сеть → Интерфейсы → Добавить новый интерфейс → Протокол WireGuard VPN`):**
   1. Сгенерируйте ключевую пару (кнопка в LuCI или `wg genkey | tee priv | wg pubkey > pub`).
   2. Укажите локальный IP туннеля и добавьте peer (публичный ключ сервера, Endpoint `host:port`, `Allowed IPs`).
   3. Привяжите интерфейс к зоне фаервола (`lan` или своей VPN-зоне).
+- **OpenConnect (`Сеть → Интерфейсы → Добавить новый интерфейс → OpenConnect (CISCO AnyConnect)`):**
+  Укажите адрес VPN-сервера, порт, логин/пароль или клиентский сертификат и назначьте нужную зону фаервола.
+- **Тема Argon (`Система → Конфигурация Argon`):** тема Argon установлена и активна по умолчанию (светлая/тёмная схема и фон настраиваются в LuCI).
 
 #### Шаг 7. Wake-on-LAN (пробуждение ПК локально и удалённо)
 1. **В самом ПК** в BIOS/UEFI и сетевой карте должен быть включён Wake-on-LAN / Magic Packet.
@@ -187,15 +190,15 @@ A clean, credential-free ("empty") **OpenWrt 25.12.6** (`r33311-981c978eff`, ker
 > **Zero Secrets Included:** No `root` password, SSH keys, Tailscale state, WireGuard keys, Wi-Fi passwords, PPPoE credentials, ACS/STUN URLs/passwords, or personal MACs are present in the image or Git repository. At first boot, [`05-tr069-board-db`](scripts/05-tr069-board-db) dynamically reads each router's own serial number from `/dev/mtd2` (`Bdata`) and base MAC, while **TR-069 (`icwmpd`)**, **STUN (`stunc`)**, **Adblock-fast**, and **SQM** remain disabled until you enter your own settings.
 
 ### 1. Included Stack
-- **TR-069 / TR-181 + STUN:** All 19 patched `aarch64_cortex-a53` `.apk` packages (`icwmp`, `stunc`, `bbfdmd`, `bbf_configmngr`, `dm-service`, `dhcpmngr`, `firewallmngr`, `wifimngr`, `ethmngr`, `hostmngr`, `netmngr`, `sysmngr`, `lib*`) + LuCI **Services → TR-069 (CWMP)** view (`luci-app-cwmp`). See [`patches/README.md`](patches/README.md) for all 5 custom C patches.
+- **TR-069 / TR-181 + STUN & Argon UI:** All 19 patched `aarch64_cortex-a53` `.apk` packages (`icwmp`, `stunc`, `bbfdmd`, `bbf_configmngr`, `dm-service`, `dhcpmngr`, `firewallmngr`, `wifimngr`, `ethmngr`, `hostmngr`, `netmngr`, `sysmngr`, `lib*`), **Argon Theme `3.1.2-r1`** (`luci-theme-argon`, `luci-app-argon-config`, `luci-i18n-argon-config-ru` in [`packages/noarch/`](packages/noarch/)), and LuCI **Services → TR-069 (CWMP)** view (`luci-app-cwmp`). See [`patches/README.md`](patches/README.md) for all 5 custom C patches.
 - **Wake-on-LAN:** `etherwake` (`br-lan` + broadcast preconfigured), `wakeonlan`, `luci-app-wol`, [`tr069-wol.sh`](scripts/tr069-wol.sh) (triggers via `Device.DeviceInfo.ProvisioningCode` -> `WOL_OK:<MAC>`), `wol_watcher` procd service, `bbf_configmngr` hooks, and dynamic [`99-wol-arp`](scripts/99-wol-arp) (`<LAN_SUBNET>.254 -> ff:ff:ff:ff:ff:ff`).
-- **VPN (empty / unauthenticated):** `tailscale` (tuned via [`tailscale.init`](scripts/tailscale.init) with `GOGC=30` & `GOMEMLIMIT=25MiB` for 256 MB RAM devices), `wireguard-tools`, `luci-proto-wireguard`.
+- **VPN (empty / unauthenticated):** `tailscale` (tuned via [`tailscale.init`](scripts/tailscale.init) with `GOGC=30` & `GOMEMLIMIT=25MiB` for 256 MB RAM devices), `wireguard-tools`, `luci-proto-wireguard`, `openconnect`, `luci-proto-openconnect`.
 - **Filtering, QoS & Monitoring:** `adblock-fast`, `sqm-scripts` (CAKE), `collectd` + `collectd-mod-thermal` + `luci-app-statistics`, `ddns-scripts`, `miniupnpd-nftables`, `udpxy`, `igmpproxy`, `luci-ssl`, Russian UI translations (`luci-i18n-*-ru`), `attendedsysupgrade` / `owut`.
-- **Full CLI Utilities:** `ip-full`, GNU `grep`, GNU `sed`, `gawk`, `flock`, `coreutils-sort`, `curl`, `tcpdump`, `mc`.
+- **Full CLI Utilities:** `ip-full`, GNU `grep`, GNU `sed`, `gawk`, `flock`, `coreutils-sort`, `coreutils-timeout`, `curl`, `tcpdump`, `mc`.
 
 ### 2. Installation Options
 1. **Flash Pre-built `.bin` (Xiaomi AX3000T)** from [GitHub Releases](https://github.com/Kreativbala/openwrt-tr069-cwmp-luci/releases):
-   - File: `openwrt-25.12.6-tr069-clean-mediatek-filogic-xiaomi_mi-router-ax3000t-squashfs-sysupgrade.bin` (`26,818,848` bytes, SHA-256: `5425cc0e1c361cfa9259a0ea1c09e83bdabb6277c2b762ef609936f86ea3a290`).
+   - File: `openwrt-25.12.6-tr069-clean-mediatek-filogic-xiaomi_mi-router-ax3000t-squashfs-sysupgrade.bin` (`28,836,128` bytes, 324 packages, SHA-256: `ab9d2012c39b8fff18bbfcab99cec4f198bb71677c2b762ef609936f86ea3a290`).
    - **Already on OpenWrt (stock flash layout):** Flash via LuCI (`Backup / Flash Firmware`, uncheck **Keep settings**) or SSH (`sysupgrade -n ...sysupgrade.bin`).
    - **On stock Xiaomi MiWiFi firmware:** First install official OpenWrt `25.12.6` `initramfs-factory.ubi` per the [OpenWrt AX3000T Wiki](https://openwrt.org/toh/xiaomi/ax3000t), then `sysupgrade -n` this `.bin`.
 2. **Install onto existing OpenWrt `25.12.x` (`aarch64_cortex-a53`):** Run `./install.sh` from the cloned repo on the router.
@@ -206,7 +209,7 @@ A clean, credential-free ("empty") **OpenWrt 25.12.6** (`r33311-981c978eff`, ker
 2. **WAN / LAN:** **Network → Interfaces** → set `wan` PPPoE/DHCP/VLAN; optionally change `lan` IP (e.g. `192.168.0.1`).
 3. **Wi-Fi:** **Network → Wireless** → set **Country Code**, ESSID, **WPA2-PSK** or **WPA2/WPA3 Mixed** passphrase, enable `radio0` & `radio1`.
 4. **TR-069 & STUN:** **Services → TR-069 (CWMP)** → fill ACS URL, ACS/CPE credentials, enable CWMP (`300s` Inform interval recommended), and configure STUN (`3478`, keepalive `30`/`120`) **or** add a WAN firewall rule allowing TCP `7547` exclusively from your ACS server IP; then enable/start `stunc` and `icwmpd`.
-5. **VPN (Optional):** Run `tailscale up` over SSH (or configure WireGuard under **Network → Interfaces**), and attach the interface to the `lan` or a custom VPN firewall zone.
+5. **VPN (Optional):** Run `tailscale up` over SSH, or configure WireGuard / OpenConnect under **Network → Interfaces**, and attach the interface to the `lan` or a custom VPN firewall zone. Argon appearance can be customized under **System → Argon Config**.
 6. **Wake-on-LAN (Optional):** Enable WoL in PC BIOS/NIC; wake locally in **Services → Wake on LAN**, via TR-069 by setting `Device.DeviceInfo.ProvisioningCode` to the target MAC (`WOL_OK:<MAC>` confirms execution), or via VPN UDP port `9` aimed at `<LAN_SUBNET>.254`.
 7. **Adblock-fast / SQM (Optional):** Both start disabled. Whitelist your ACS domain before enabling `adblock-fast`; configure `cake` / `piece_of_cake.qos` speeds (`kbit/s`) under **Network → SQM QoS** if desired.
 

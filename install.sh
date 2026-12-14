@@ -12,7 +12,11 @@ if [ ! -d "$SCRIPT_DIR/packages/aarch64_cortex-a53" ]; then
 fi
 
 # Install packages cleanly without rewriting existing configs; allow-untrusted needed for self-built APKs
-apk add --allow-untrusted "$SCRIPT_DIR"/packages/aarch64_cortex-a53/*.apk
+if [ -d "$SCRIPT_DIR/packages/noarch" ] && ls "$SCRIPT_DIR"/packages/noarch/*.apk >/dev/null 2>&1; then
+	apk add --allow-untrusted "$SCRIPT_DIR"/packages/aarch64_cortex-a53/*.apk "$SCRIPT_DIR"/packages/noarch/*.apk
+else
+	apk add --allow-untrusted "$SCRIPT_DIR"/packages/aarch64_cortex-a53/*.apk
+fi
 
 echo "=== Installing LuCI TR-069 web interface ==="
 mkdir -p /www/luci-static/resources/view \
